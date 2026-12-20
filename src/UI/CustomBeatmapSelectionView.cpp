@@ -6,6 +6,9 @@
 #include "UnityEngine/GameObject.hpp"
 #include "Utilities.hpp"
 #include "logging.hpp"
+#include "songcore/shared/SongCore.hpp"
+#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
+#include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
 
 DEFINE_TYPE(MultiplayerCore::UI, CustomBeatmapSelectionView);
 
@@ -19,6 +22,7 @@ namespace MultiplayerCore::UI {
     void CustomBeatmapSelectionView::SetBeatmap(ByRef<GlobalNamespace::BeatmapKey> beatmapKey) {
         static auto method = il2cpp_utils::il2cpp_type_check::MetadataGetter<&GlobalNamespace::BeatmapSelectionView::SetBeatmap>::methodInfo();
         static auto base = [](GlobalNamespace::BeatmapSelectionView* self, ByRef<GlobalNamespace::BeatmapKey> beatmapKey){ return il2cpp_utils::RunMethodRethrow<void, false>(self, method, beatmapKey); };
+        ++_selectionRevision;
         if (!beatmapKey->IsValid()) {
             WARNING("beatmapkey was invalid, {} {} {}", beatmapKey->levelId, (int)beatmapKey->difficulty, beatmapKey->beatmapCharacteristic ? beatmapKey->beatmapCharacteristic->get_serializedName() : "null");
             return base(this, beatmapKey);
@@ -34,30 +38,39 @@ namespace MultiplayerCore::UI {
     }
 
     custom_types::Helpers::Coroutine CustomBeatmapSelectionView::SetBeatmapCoroutine(GlobalNamespace::BeatmapKey beatmapKey, std::string levelHash) {
-        auto packet = _mpPlayersDataModel->FindLevelPacket(levelHash);
-        GlobalNamespace::BeatmapLevel* level = nullptr;
-        std::shared_future<GlobalNamespace::BeatmapLevel*> fut;
-        if (!packet) { // level was probably selected by the local player from their installed maps, since no other player had it selected
-            DEBUG("Could not find packet for levelhash {}, falling back to beatsaver", levelHash);
-            fut = _mpBeatmapLevelProvider->GetBeatmapAsync(levelHash);
-            while (fut.valid() && fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) co_yield nullptr;
-            level = fut.get();
-        } else {
-            // create a beatmap level for display
-            level = _mpBeatmapLevelProvider->GetBeatmapFromPacket(packet);
+        // A remote suggestion can also be installed locally. Keep SongCore's own preview.
+        GlobalNamespace::BeatmapLevel* level = SongCore::API::Loading::GetLevelByHash(levelHash);
+        if (!level) {
+            auto packet = _mpPlayersDataModel->FindLevelPacket(levelHash);
+            if (packet) {
+                level = _mpBeatmapLevelProvider->GetBeatmapFromPacket(packet);
+            } else {
+                const auto revision = _selectionRevision;
+                SafePtrUnity<CustomBeatmapSelectionView> owner(this);
+                SafePtrUnity<GlobalNamespace::BeatmapCharacteristicSO> characteristic(beatmapKey.beatmapCharacteristic);
+                const std::string levelId(beatmapKey.levelId);
+                auto future = _mpBeatmapLevelProvider->GetBeatmapFromBeatSaverAsync(levelHash);
+                while (future.wait_for(std::chrono::seconds(0)) != std::future_status::ready) co_yield nullptr;
+                if (!owner || revision != owner->_selectionRevision || !characteristic) co_return;
+                beatmapKey.levelId = levelId;
+                beatmapKey.beatmapCharacteristic = characteristic.ptr();
+                try {
+                    level = future.get();
+                } catch (...) {
+                    WARNING("Preview lookup failed for {}", levelHash);
+                }
+            }
+
+            if (!level) {
+                _noLevelText->enabled = true;
+                _levelBar->hide = true;
+                co_return;
+            }
+            level = _mpBeatmapLevelProvider->AddBasicBeatmapDataToLevel(level, beatmapKey, packet);
         }
 
-        if (!level) {
-            WARNING("Couldn't get level, returning...");
-            co_return;
-        }
-        
-        // we have a packet to select from, update values correctly without calling base, and setup the levelbar with our own level
         _noLevelText->enabled = false;
         _levelBar->hide = false;
-
-        level = _mpBeatmapLevelProvider->AddBasicBeatmapDataToLevel(level, beatmapKey, packet);
-
         _levelBar->Setup(level, beatmapKey.difficulty, beatmapKey.beatmapCharacteristic);
         co_return;
     }
