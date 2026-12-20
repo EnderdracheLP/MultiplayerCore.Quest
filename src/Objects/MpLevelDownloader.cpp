@@ -1,4 +1,5 @@
 #include "Objects/MpLevelDownloader.hpp"
+#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 #include "beatsaverplusplus/shared/BeatSaver.hpp"
 #include "songcore/shared/SongLoader/RuntimeSongLoader.hpp"
 #include "songcore/shared/SongCore.hpp"
@@ -15,35 +16,33 @@ DEFINE_TYPE(MultiplayerCore::Objects, MpLevelDownloader);
 namespace MultiplayerCore::Objects {
     void MpLevelDownloader::ctor() {
         INVOKE_CTOR();
-
-        SongCore::API::Loading::GetSongWillBeDeletedEvent() += [this](::SongCore::SongLoader::CustomBeatmapLevel* level){
-            auto dl = downloads.find(level->levelID);
-            if (dl != downloads.end()) {
-                DEBUG("Removing download future for level: {}", level->levelID);
-                downloads.erase(dl);
-            }
-        };
     }
 
     std::shared_future<bool> MpLevelDownloader::TryDownloadLevelAsync(std::string levelId, std::function<void(double)> progress) {
-        std::shared_future<bool> fut;
-        auto dl = downloads.find(levelId);
-        std::future_status status = std::future_status::timeout;
-        if (dl != downloads.end()) {
-            fut = dl->second;
-            status = fut.wait_for(std::chrono::microseconds(0));
-            if (status != std::future_status::ready)
-                DEBUG("Download still in progress: {}", levelId);
-            else if (status == std::future_status::ready && fut.get())
-                DEBUG("Download already finished: {}", levelId);
+        std::lock_guard lock(downloadsMutex);
+        if (auto it = downloads.find(levelId); it != downloads.end()) {
+            auto const& pending = it->second;
+            if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return pending;
+
+            // A completed download can outlive the installed song.
+            try {
+                if (pending.get() && SongCore::API::Loading::GetLevelByLevelID(levelId))
+                    return pending;
+            } catch (std::exception const& e) {
+                WARNING("Previous download failed for {}: {}", levelId, e.what());
+            }
         }
 
-        if (dl == downloads.end() || (status == std::future_status::ready && !fut.get())) {
-            DEBUG("Starting download: {}", levelId);
-            downloads[levelId] = fut = il2cpp_utils::il2cpp_async(std::launch::async, std::bind(&MpLevelDownloader::TryDownloadLevelInternal, this, levelId, progress));
-        }
-
-        return fut;
+        DEBUG("Starting download: {}", levelId);
+        SafePtr<MpLevelDownloader> owner(this);
+        auto task = il2cpp_utils::il2cpp_async(std::launch::async, [owner, levelId, progress = std::move(progress)]() mutable {
+            // Release managed references when the work ends, even if the future is cached.
+            auto liveOwner = std::move(owner);
+            return liveOwner->TryDownloadLevelInternal(levelId, std::move(progress));
+        }).share();
+        downloads[levelId] = task;
+        return task;
     }
 
     bool MpLevelDownloader::TryDownloadLevelInternal(std::string levelId, std::function<void(double)> progress) {
