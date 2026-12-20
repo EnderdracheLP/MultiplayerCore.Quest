@@ -8,7 +8,7 @@
 
 #include "GlobalNamespace/IConnectedPlayer.hpp"
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
-#include "GlobalNamespace/BeatmapLevelsModel.hpp"
+#include "GlobalNamespace/IBeatmapLevelData.hpp"
 #include "System/Threading/CancellationTokenSource.hpp"
 #include "System/Collections/Generic/IReadOnlyList_1.hpp"
 #include "System/Collections/Generic/IReadOnlyCollection_1.hpp"
@@ -98,20 +98,11 @@ namespace MultiplayerCore::Objects {
         auto loadDidFinish = (_loaderState == MultiplayerBeatmapLoaderState::WaitingForCountdown);
         if (!loadDidFinish) return;
 
-        auto hash = HashFromLevelID(levelId);
-        GlobalNamespace::EntitlementsStatus status;
-
-        if (hash.empty()) { // basegame
-            auto level = _beatmapLevelsModel->GetBeatmapLevel(levelId);
-            status = level != nullptr ? GlobalNamespace::EntitlementsStatus::Ok : GlobalNamespace::EntitlementsStatus::NotOwned;
-        } else { // custom
-            auto level = _runtimeSongLoader->GetLevelByHash(hash);
-            status = level != nullptr ? GlobalNamespace::EntitlementsStatus::Ok : GlobalNamespace::EntitlementsStatus::NotDownloaded;
-        }
-
+        // The game enters WaitingForCountdown even on a failed load. Report
+        // exactly once, after validating the data the countdown will receive.
+        if (_beatmapLevelData) UnloadLevelIfRequirementsNotMet();
+        auto status = _beatmapLevelData ? GlobalNamespace::EntitlementsStatus::Ok : GlobalNamespace::EntitlementsStatus::NotOwned;
         _rpcManager->SetIsEntitledToLevel(levelId, status);
-        DEBUG("Loaded Level {}", levelId);
-        UnloadLevelIfRequirementsNotMet();
     }
 
     void MpLevelLoader::UnloadLevelIfRequirementsNotMet() {
@@ -121,12 +112,17 @@ namespace MultiplayerCore::Objects {
         // not a custom level
         if (levelHash.empty()) return;
 
-        auto level = _runtimeSongLoader->GetLevelByHash(levelHash);
-        // level not loaded or savedata not loaded
-        if (!level || !level->standardLevelInfoSaveDataV2 || !level->standardLevelInfoSaveDataV2.value()->CustomSaveDataInfo) return;
+        // SongCore metadata may omit charts with no custom data. The actual
+        // loaded data is authoritative for the player's requested chart.
+        if (!_beatmapLevelData->ContainsBeatmapData(byref(beatmapKey))) {
+            _beatmapLevelData = nullptr;
+            return;
+        }
 
-        // SongCore::CustomJSONData::CustomSaveDataInfo::BasicCustomLevelDetails
-        auto diffDataOpt = level->standardLevelInfoSaveDataV2.value()->CustomSaveDataInfo->get().TryGetCharacteristicAndDifficulty(beatmapKey.beatmapCharacteristic->serializedName, beatmapKey.difficulty);
+        auto level = _runtimeSongLoader->GetLevelByHash(levelHash);
+        if (!level || !level->CustomSaveDataInfo) return;
+        auto diffDataOpt = level->CustomSaveDataInfo->get().TryGetCharacteristicAndDifficulty(
+            beatmapKey.beatmapCharacteristic->serializedName, beatmapKey.difficulty);
         if (!diffDataOpt.has_value()) return;
 
         auto& diffData = diffDataOpt->get();
@@ -140,24 +136,26 @@ namespace MultiplayerCore::Objects {
         if (requirementsMet) return;
 
         DEBUG("Level will be unloaded due to unmet requirements");
-        _rpcManager->SetIsEntitledToLevel(levelId, GlobalNamespace::EntitlementsStatus::NotOwned);
         _beatmapLevelData = nullptr;
     }
 
     System::Threading::Tasks::Task_1<GlobalNamespace::LoadBeatmapLevelDataResult>* MpLevelLoader::StartDownloadBeatmapLevelAsyncTask(std::string levelId, System::Threading::CancellationToken cancellationToken) {
-        return StartTask<GlobalNamespace::LoadBeatmapLevelDataResult>([this, levelId](CancellationToken token) -> GlobalNamespace::LoadBeatmapLevelDataResult {
+        SafePtr<MpLevelLoader> owner(this);
+        SafePtr<System::Threading::CancellationTokenSource> source(cancellationToken._source);
+        return StartTask<GlobalNamespace::LoadBeatmapLevelDataResult>([owner, source, levelId](CancellationToken token) -> GlobalNamespace::LoadBeatmapLevelDataResult {
+            auto self = owner.ptr();
             try {
-                auto success = _levelDownloader->TryDownloadLevelAsync(levelId, std::bind(&MpLevelLoader::Report, this, std::placeholders::_1)).get();
+                auto success = self->_levelDownloader->TryDownloadLevelAsync(levelId, [owner, source, token](double value) {
+                    Lapiz::Utilities::MainThreadScheduler::Schedule([owner, source, token, value]() mutable {
+                        if (!token.IsCancellationRequested) owner->Report(value);
+                    });
+                }).get();
+                if (token.IsCancellationRequested) return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
                 if (!success) {
                     DEBUG("Failed to download level");
-                    // Somehow returning error here doesn't work, the game will just crash if we fail to download a level
-                    Lapiz::Utilities::MainThreadScheduler::Schedule([this, levelId] {
-                        _rpcManager->SetIsEntitledToLevel(levelId, GlobalNamespace::EntitlementsStatus::NotOwned);
-                    });
-                    _beatmapLevelData = nullptr;
                     return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
                 }
-                auto level = _runtimeSongLoader->GetLevelByLevelID(levelId);
+                auto level = self->_runtimeSongLoader->GetLevelByLevelID(levelId);
                 if (!level) {
                     DEBUG("Couldn't get level by id");
                     return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
