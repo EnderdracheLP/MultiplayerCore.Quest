@@ -1,6 +1,7 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
+#include "System/Object.hpp"
+#include "custom-types/macros.hpp"
 #include "Zenject/Installer.hpp"
 
 DECLARE_CLASS_CODEGEN(MultiplayerCore::Installers, MpMenuInstaller, ::Zenject::Installer) {

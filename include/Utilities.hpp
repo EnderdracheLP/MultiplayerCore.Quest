@@ -2,8 +2,8 @@
 
 #include <future>
 #include <string>
-#include "paper2_scotland2/shared/utfcpp/source/utf8.h"
-#include "beatsaber-hook/shared/utils/typedefs-string.hpp"
+#include "paper2_scotland2/utfcpp/source/utf8.h"
+#include "beatsaber-hook/stringw.hpp"
 
 namespace MultiplayerCore {
     static std::string HashFromLevelID(StringW levelId) {

@@ -1,13 +1,15 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
-#include "lapiz/shared/macros.hpp"
-#include "bsml/shared/macros.hpp"
+#include "beatsaber-hook/callback.hpp"
+#include "System/Object.hpp"
+#include "custom-types/macros.hpp"
+#include "lapiz/macros.hpp"
+#include "bsml/macros.hpp"
 
 #include "GlobalNamespace/LobbySetupViewController.hpp"
 #include "GlobalNamespace/ColorSchemeView.hpp"
 #include "Beatmaps/Abstractions/DifficultyColors.hpp"
-#include "bsml/shared/BSML/Components/ModalView.hpp"
+#include "bsml/BSML/Components/ModalView.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Vector3.hpp"
 
@@ -24,7 +26,7 @@ DECLARE_CLASS_CODEGEN(MultiplayerCore::UI, MpColorsUI, System::Object) {
     DECLARE_CTOR(ctor, GlobalNamespace::LobbySetupViewController* lobbySetupViewController);
 
     public:
-        UnorderedEventCallback<> dismissedEvent;
+        unordered_event_callback<> dismissedEvent;
 
         void ShowColors();
         void Parse();

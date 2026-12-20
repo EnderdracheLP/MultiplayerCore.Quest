@@ -1,8 +1,9 @@
 #pragma once
 
 #include "Beatmaps/Packets/MpBeatmapPacket.hpp"
-#include "custom-types/shared/macros.hpp"
-#include "lapiz/shared/macros.hpp"
+#include "System/Object.hpp"
+#include "custom-types/macros.hpp"
+#include "lapiz/macros.hpp"
 
 #include "MpColorsUI.hpp"
 #include "Objects/MpPlayersDataModel.hpp"
@@ -15,11 +16,11 @@
 #include "System/Action_1.hpp"
 #include "Zenject/IInitializable.hpp"
 
-#include "songcore/shared/Capabilities.hpp"
-#include "songcore/shared/PlayButtonInteractable.hpp"
-#include "songcore/shared/SongLoader/RuntimeSongLoader.hpp"
-#include "bsml/shared/BSML/Components/CustomListTableData.hpp"
-#include "bsml/shared/BSML/Components/ModalView.hpp"
+#include "songcore/Capabilities.hpp"
+#include "songcore/PlayButtonInteractable.hpp"
+#include "songcore/SongLoader/RuntimeSongLoader.hpp"
+#include "bsml/BSML/Components/CustomListTableData.hpp"
+#include "bsml/BSML/Components/ModalView.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::UI, MpRequirementsUI, System::Object, ::System::IDisposable*, ::Zenject::IInitializable*) {
         
@@ -85,7 +86,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::UI, MpRequirementsUI, System::
     DECLARE_INSTANCE_METHOD(void, ShowRequirements);
 
     private:
-        void SetRequirementsFromLevel(GlobalNamespace::BeatmapLevel* level, GlobalNamespace::BeatmapKey& beatmapKey);
+        void SetRequirementsFromLevel(GlobalNamespace::BeatmapLevel* level, const GlobalNamespace::BeatmapKey& beatmapKey);
         void SetRequirementsFromPacket(Beatmaps::Packets::MpBeatmapPacket* packet);
         void SetNoRequirementsFound();
 

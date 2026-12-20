@@ -1,9 +1,13 @@
 #pragma once
-#include "beatsaber-hook/shared/utils/logging.hpp"
-#include "beatsaber-hook/shared/utils/typedefs.h"
+#include "paper2_scotland2/logger.hpp"
+#include "beatsaber-hook/types.hpp"
+#include "beatsaber-hook/arrayw.hpp"
+#include "beatsaber-hook/stringw.hpp"
+#include "beatsaber-hook/listw.hpp"
+#include "beatsaber-hook/safeptr.hpp"
 #include <string_view>
 
-#include "paper2_scotland2/shared/logger.hpp"
+#include "paper2_scotland2/logger.hpp"
 
 // template <> struct fmt::formatter<::StringW> : formatter<string_view> {
 //     // parse is inherited from formatter<string_view>.
