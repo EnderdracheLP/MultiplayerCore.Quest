@@ -1,4 +1,5 @@
 #include "Beatmaps/BeatSaverPreviewMediaData.hpp"
+#include "Beatmaps/PreviewVersion.hpp"
 #include "logging.hpp"
 #include "tasks.hpp"
 
@@ -31,29 +32,20 @@ namespace MultiplayerCore::Beatmaps {
         }
 
         if (!_coverImageTask || _coverImageTask->IsCancellationRequested) {
-            _coverImageTask = StartTask<UnityEngine::Sprite*>([this]() -> UnityEngine::Sprite* {
-                auto beatmapRes = BeatSaver::API::GetBeatmapByHash(_levelHash);
+            _coverImageTask = StartTask<UnityEngine::Sprite*>([levelHash = _levelHash]() -> UnityEngine::Sprite* {
+                auto beatmapRes = BeatSaver::API::GetBeatmapByHash(levelHash);
                 if (beatmapRes.DataParsedSuccessful()) {
                     auto versions = beatmapRes.responseData->GetVersions();
-                    const auto& v = std::find_if(versions.begin(), versions.end(),
-                        [levelHash = std::string_view(this->_levelHash)](const auto& bv){ return bv.GetHash().size() == levelHash.size() && std::ranges::equal(bv.GetHash(), levelHash,
-                            [](char a, char b){
-                                return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-                            });
-                        }
-                    );
+                    auto v = FindPreviewVersion(versions, levelHash, PreviewKind::Cover);
                     if (v == versions.end()) return (UnityEngine::Sprite*)nullptr;
                     
                     auto coverOpt = v->GetCoverImage();
                     if (coverOpt.has_value()) {
-                        auto coverBytes = ArrayW(coverOpt.value());
-                        
                         std::atomic<bool> done = false;
-                        // TODO: Maybe use safeptr or something to make sure it can't get GC'd
                         std::atomic<UnityEngine::Sprite*> result = nullptr;
-                        BSML::MainThreadScheduler::Schedule([coverBytes, &result, &done](){
+                        BSML::MainThreadScheduler::Schedule([bytes = std::move(*coverOpt), &result, &done]() mutable {
                             try {
-                                result = BSML::Utilities::LoadSpriteRaw(coverBytes);
+                                result = BSML::Utilities::LoadSpriteRaw(ArrayW(bytes));
                                 done = true;
                             } catch (...) {
                                 ERROR("Exception while loading cover image");
@@ -80,18 +72,12 @@ namespace MultiplayerCore::Beatmaps {
         }
 
         if (!_audioClipTask || _audioClipTask->IsCancellationRequested) {
-            _audioClipTask = StartTask<UnityEngine::AudioClip*>([this]() -> UnityEngine::AudioClip* {
-                auto beatmapRes = BeatSaver::API::GetBeatmapByHash(_levelHash);
+            _audioClipTask = StartTask<UnityEngine::AudioClip*>([levelHash = _levelHash]() -> UnityEngine::AudioClip* {
+                auto beatmapRes = BeatSaver::API::GetBeatmapByHash(levelHash);
 
                 if (beatmapRes.DataParsedSuccessful()) {
                     const auto& versions = beatmapRes.responseData->GetVersions();
-                    const auto& v = std::find_if(versions.begin(), versions.end(),
-                        [levelHash = std::string_view(this->_levelHash)](const auto& bv){ return bv.GetHash().size() == levelHash.size() && std::ranges::equal(bv.GetHash(), levelHash,
-                            [](char a, char b){
-                                return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-                            });
-                        }
-                    );                    
+                    auto v = FindPreviewVersion(versions, levelHash, PreviewKind::Audio);
                     if (v == versions.end()) return (UnityEngine::AudioClip*)nullptr;
 
                     auto webRequest = UnityEngine::Networking::UnityWebRequestMultimedia::GetAudioClip(v->GetPreviewURL(), UnityEngine::AudioType::MPEG);
