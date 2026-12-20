@@ -23,6 +23,7 @@ DECLARE_CLASS_CODEGEN(MultiplayerCore::Objects, MpPlayersDataModel, GlobalNamesp
     public:
         Beatmaps::Packets::MpBeatmapPacket* GetPlayerPacket(StringW playerId);
         Beatmaps::Packets::MpBeatmapPacket* FindLevelPacket(std::string_view levelHash);
+        Beatmaps::Packets::MpBeatmapPacket* FindLevelPacket(std::string_view levelHash, StringW characteristic);
 
         __declspec(property(get=GetPlayerPacket, put=PutPlayerPacket)) Beatmaps::Packets::MpBeatmapPacket* PlayerPacket[];
 

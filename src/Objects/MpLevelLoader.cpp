@@ -9,6 +9,7 @@
 #include "Utilities.hpp"
 
 #include "GlobalNamespace/IBeatSaberConnectedPlayer.hpp"
+#include "GlobalNamespace/IBeatmapLevelData.hpp"
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
 #include "GlobalNamespace/BeatmapLevelsModel.hpp"
 #include "System/Threading/CancellationTokenSource.hpp"
@@ -100,20 +101,11 @@ namespace MultiplayerCore::Objects {
         auto loadDidFinish = (_loaderState == MultiplayerBeatmapLoaderState::WaitingForCountdown);
         if (!loadDidFinish) return;
 
-        auto hash = HashFromLevelID(levelId);
-        GlobalNamespace::EntitlementsStatus status;
-
-        if (hash.empty()) { // basegame
-            auto level = _beatmapLevelsModel->GetBeatmapLevel(levelId, false);
-            status = level != nullptr ? GlobalNamespace::EntitlementsStatus::Ok : GlobalNamespace::EntitlementsStatus::NotOwned;
-        } else { // custom
-            auto level = _runtimeSongLoader->GetLevelByHash(hash);
-            status = level != nullptr ? GlobalNamespace::EntitlementsStatus::Ok : GlobalNamespace::EntitlementsStatus::NotDownloaded;
-        }
-
+        // The game enters WaitingForCountdown even on a failed load. Report
+        // exactly once, after validating the data the countdown will receive.
+        if (_beatmapLevelData) UnloadLevelIfRequirementsNotMet();
+        auto status = _beatmapLevelData ? GlobalNamespace::EntitlementsStatus::Ok : GlobalNamespace::EntitlementsStatus::NotOwned;
         _rpcManager->SetIsEntitledToLevel(levelId, status);
-        DEBUG("Loaded Level {}", levelId);
-        UnloadLevelIfRequirementsNotMet();
     }
 
     void MpLevelLoader::UnloadLevelIfRequirementsNotMet() {
@@ -123,12 +115,18 @@ namespace MultiplayerCore::Objects {
         // not a custom level
         if (levelHash.empty()) return;
 
-        auto level = _runtimeSongLoader->GetLevelByHash(levelHash);
-        // level not loaded or savedata not loaded
-        if (!level || !level->standardLevelInfoSaveDataV2 || !level->standardLevelInfoSaveDataV2.value()->CustomSaveDataInfo) return;
+        // SongCore metadata may omit charts with no custom data. The actual
+        // loaded data is authoritative for the player's requested chart.
+        const auto& requested = beatmapKey;
+        if (!_beatmapLevelData->ContainsBeatmapData(by_ref(requested))) {
+            _beatmapLevelData = nullptr;
+            return;
+        }
 
-        // SongCore::CustomJSONData::CustomSaveDataInfo::BasicCustomLevelDetails
-        auto diffDataOpt = level->standardLevelInfoSaveDataV2.value()->CustomSaveDataInfo->get().TryGetCharacteristicAndDifficulty(std::string(::GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(beatmapKey.characteristic)), beatmapKey.difficulty);
+        auto level = _runtimeSongLoader->GetLevelByHash(levelHash);
+        if (!level || !level->CustomSaveDataInfo) return;
+        auto diffDataOpt = level->CustomSaveDataInfo->get().TryGetCharacteristicAndDifficulty(
+            std::string(GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(beatmapKey.characteristic)), beatmapKey.difficulty);
         if (!diffDataOpt.has_value()) return;
 
         auto& diffData = diffDataOpt->get();
@@ -142,7 +140,6 @@ namespace MultiplayerCore::Objects {
         if (requirementsMet) return;
 
         DEBUG("Level will be unloaded due to unmet requirements");
-        _rpcManager->SetIsEntitledToLevel(levelId, GlobalNamespace::EntitlementsStatus::NotOwned);
         _beatmapLevelData = nullptr;
     }
 
@@ -160,12 +157,6 @@ namespace MultiplayerCore::Objects {
                 token.ThrowIfCancellationRequested();
                 if (!success) {
                     DEBUG("Failed to download level");
-                    // Somehow returning error here doesn't work, the game will just crash if we fail to download a level
-                    Lapiz::Utilities::MainThreadScheduler::Schedule([owner, source, token, levelId]() mutable {
-                        if (token.IsCancellationRequested) return;
-                        owner->_rpcManager->SetIsEntitledToLevel(levelId, GlobalNamespace::EntitlementsStatus::NotOwned);
-                        owner->_beatmapLevelData = nullptr;
-                    });
                     return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_BeatmapLevelDataNotFound();
                 }
                 auto level = self->_runtimeSongLoader->GetLevelByLevelID(levelId);

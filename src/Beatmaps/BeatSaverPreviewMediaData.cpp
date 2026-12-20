@@ -1,4 +1,5 @@
 #include "Beatmaps/BeatSaverPreviewMediaData.hpp"
+#include "Beatmaps/PreviewVersion.hpp"
 #include "logging.hpp"
 #include "tasks.hpp"
 #include "UnityEngine/Networking/UnityWebRequestMultimedia.hpp"
@@ -19,18 +20,18 @@ namespace MultiplayerCore::Beatmaps {
         _levelHash = std::string(levelHash);
     }
 
-    template<class F> bool WithVersion(const std::string& hash, F&& callback) {
+    template<class F> void WithVersion(const std::string& hash, PreviewKind kind, F&& callback) {
         auto response = BeatSaver::API::GetBeatmapByHash(hash);
-        if (!response.DataParsedSuccessful()) return false;
-        for (const auto& version : response.responseData->GetVersions()) {
-            if (std::ranges::equal(version.GetHash(), hash, [](unsigned char a, unsigned char b) {
-                return std::tolower(a) == std::tolower(b);
-            })) { callback(version); return true; }
-        }
-        return false;
+        if (!response.DataParsedSuccessful()) return;
+        const auto& versions = response.responseData->GetVersions();
+        const auto version = FindPreviewVersion(versions, hash, kind);
+        if (version != versions.end()) callback(*version);
     }
 
     Task_1<UnityEngine::Sprite*>* BeatSaverPreviewMediaData::GetCoverSpriteAsync() {
+        // Each LevelBar unloads its previous request on setup or destruction.
+        // Count pending requests too, since two bars can await the same task.
+        ++_coverUsers;
         if (_cachedCoverImage && !_cachedCoverImage->m_CachedPtr.IsNull())
             return Task_1<UnityEngine::Sprite*>::FromResult(_cachedCoverImage);
         if (_coverImageTask) return _coverImageTask;
@@ -41,7 +42,7 @@ namespace MultiplayerCore::Beatmaps {
         il2cpp_thread([owner, task, hash = _levelHash, generation] {
             try {
                 std::vector<uint8_t> bytes;
-                WithVersion(hash, [&bytes](const auto& version) {
+                WithVersion(hash, PreviewKind::Cover, [&bytes](const auto& version) {
                     if (auto image = version.GetCoverImage()) bytes.assign(image->begin(), image->end());
                 });
                 BSML::MainThreadScheduler::Schedule([owner, task, generation, bytes = std::move(bytes)] {
@@ -67,7 +68,7 @@ namespace MultiplayerCore::Beatmaps {
         il2cpp_thread([owner, task, hash = _levelHash, generation] {
             try {
                 std::string url;
-                WithVersion(hash, [&url](const auto& version) { url = version.GetPreviewURL(); });
+                WithVersion(hash, PreviewKind::Audio, [&url](const auto& version) { url = version.GetPreviewURL(); });
                 if (url.empty()) { task->TrySetResult(nullptr); return; }
                 BSML::MainThreadScheduler::Schedule([owner, task, generation, url = std::move(url)] {
                     try { BSML::SharedCoroutineStarter::StartCoroutine(LoadAudio(safe_ptr<System::Object*>(owner.ptr()), task, url, generation)); }
@@ -101,6 +102,7 @@ namespace MultiplayerCore::Beatmaps {
     }
 
     void BeatSaverPreviewMediaData::UnloadCoverSprite() {
+        if (!_coverUsers || --_coverUsers != 0) return;
         ++_coverGeneration;
         if (_cachedCoverImage && !_cachedCoverImage->m_CachedPtr.IsNull()) {
             if (_cachedCoverImage->texture && !_cachedCoverImage->texture->m_CachedPtr.IsNull())

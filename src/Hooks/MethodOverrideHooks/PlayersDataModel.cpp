@@ -99,25 +99,17 @@ MAKE_AUTO_HOOK_ORIG_MATCH(LobbyPlayersDataModel_SetLocalPlayerBeatmapLevel, &::G
 }
 
 MAKE_AUTO_HOOK_ORIG_MATCH(NetworkUtility_GetHashedUserId, &::GlobalNamespace::BeatSaberNetworkUtility::GetHashedUserId, StringW, StringW userId, ::GlobalNamespace::AuthenticationToken::PlatformType platform) {
-    // StringW prefix;
-    // if (getConfig().config.FindMember("UserIdPrefix") != getConfig().config.MemberEnd() && getConfig().config["UserIdPrefix"].IsString())
-    //     prefix = StringW(getConfig().config["UserIdPrefix"].GetString());
+    using Platform = ::GlobalNamespace::AuthenticationToken::PlatformType;
+    constexpr int picoPlatform = 20;
+    if (!userId || !MultiplayerCore::Hooks::NetworkConfigHooks::IsOverridingAPI())
+        return NetworkUtility_GetHashedUserId(userId, platform);
 
-    if (MultiplayerCore::Hooks::NetworkConfigHooks::IsOverridingAPI() && (platform == ::GlobalNamespace::AuthenticationToken::PlatformType::OculusQuest || platform == ::GlobalNamespace::AuthenticationToken::PlatformType::Oculus)) {
-        DEBUG("User is on Quest, using custom prefix");
-        DEBUG("Setting userId to hash {}", /*StringW(prefix + */StringW("OculusQuest#" + userId));
-        StringW hashedUserId = ::GlobalNamespace::NetworkUtility::GetHashBase64(/*prefix + */StringW("OculusQuest#" + userId));
-        DEBUG("Hashed userId is {}", hashedUserId);
-        return hashedUserId;
-    }
-    else if (MultiplayerCore::Hooks::NetworkConfigHooks::IsOverridingAPI() && platform.value__ == 20) {
-        DEBUG("User is on Pico, using custom prefix");
-        DEBUG("Setting userId to hash {}", /*StringW(prefix + */userId);
-        StringW hashedUserId = ::GlobalNamespace::NetworkUtility::GetHashBase64(/*prefix + */StringW("Pico#" + userId));
-        DEBUG("Hashed userId is {}", hashedUserId);
-        return hashedUserId;
-    }
-    else {
-        return NetworkUtility_GetHashedUserId(/*prefix ? prefix + userId : */userId, platform);
-    }
+    const bool quest = platform == Platform::OculusQuest || platform == Platform::Oculus;
+    if (!quest && platform.value__ != picoPlatform)
+        return NetworkUtility_GetHashedUserId(userId, platform);
+
+    // A narrow literal + StringW resolves to pointer arithmetic through bool.
+    std::u16string input = quest ? u"OculusQuest#" : u"Pico#";
+    input.append(std::u16string_view(userId));
+    return ::GlobalNamespace::NetworkUtility::GetHashBase64(StringW(input));
 }

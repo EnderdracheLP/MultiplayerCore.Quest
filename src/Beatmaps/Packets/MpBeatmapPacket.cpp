@@ -37,6 +37,9 @@ namespace MultiplayerCore::Beatmaps::Packets {
                 DEBUG("Found no requirements for level {}", packet->levelHash);
                 packet->requirements.emplace(beatmapKey.difficulty.value__, std::list<std::string>());
             }
+            auto colors = mpBeatmapLevel->difficultyColors.find(packet->characteristic);
+            if (colors != mpBeatmapLevel->difficultyColors.end())
+                packet->mapColors = colors->second;
             packet->contributors.clear();
             packet->contributors.reserve(mpBeatmapLevel->contributors.size());
             for (const auto& c : mpBeatmapLevel->contributors) packet->contributors.emplace_back(c);
@@ -68,12 +71,12 @@ namespace MultiplayerCore::Beatmaps::Packets {
                 writer->Put(StringW(req));
         }
 
-        // on quest we can just read contributors size as it can't be null
+        // The wire format puts role before name, unlike Contributor.
         writer->Put(uint8_t(contributors.size()));
-        for (const auto& [role, name, iconPath] : contributors) {
-            writer->Put(StringW(role));
-            writer->Put(StringW(name));
-            writer->Put(StringW(iconPath));
+        for (const auto& contributor : contributors) {
+            writer->Put(StringW(contributor.role));
+            writer->Put(StringW(contributor.name));
+            writer->Put(StringW(contributor.iconPath));
         }
 
         writer->Put(uint8_t(mapColors.size()));
@@ -105,12 +108,13 @@ namespace MultiplayerCore::Beatmaps::Packets {
         }
 
         auto contributorCount = reader->GetByte();
-        for (std::size_t i = 0; i < contributorCount; i++)
-            contributors.emplace_back(
-                reader->GetString(),
-                reader->GetString(),
-                reader->GetString()
-            );
+        for (std::size_t i = 0; i < contributorCount; i++) {
+            // Advance the reader in wire order before calling the constructor.
+            const std::string role(reader->GetString());
+            const std::string name(reader->GetString());
+            const std::string iconPath(reader->GetString());
+            contributors.emplace_back(name, role, iconPath);
+        }
 
         auto colorCount = reader->GetByte();
         for (std::size_t i = 0; i < colorCount; i++) {

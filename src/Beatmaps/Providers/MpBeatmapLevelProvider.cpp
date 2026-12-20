@@ -95,14 +95,16 @@ namespace MultiplayerCore::Beatmaps::Providers {
     }
 
     GlobalNamespace::BeatmapLevel* MpBeatmapLevelProvider::GetBeatmapFromPacket(Packets::MpBeatmapPacket* packet) {
-        // cache network levels
+        // Different characteristics of a song carry separate chart metadata.
+        StringW key = fmt::format("{}:{}", packet->levelHash, packet->characteristic);
         GlobalNamespace::BeatmapLevel* level = nullptr;
-        if (_hashToNetworkLevels->TryGetValue(packet->levelHash, by_ref(level))) {
+        if (_hashToNetworkLevels->TryGetValue(key, by_ref(level))) {
             return level;
         }
 
         level = NetworkBeatmapLevel::New_ctor(packet);
-        _hashToNetworkLevels->Add(packet->levelHash, level);
+        _hashToNetworkLevels->Add(key, level);
+        _hashToNetworkLevels->set_Item(packet->levelHash, level); // Legacy song-only lookup.
         return level;
     }
 

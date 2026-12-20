@@ -46,10 +46,12 @@ namespace MultiplayerCore::UI {
     }
 
     void MpLoadingIndicator::Dispose() {
+        if (_entitlementChecker) _entitlementChecker->UnbindLobby(_levelLoader);
         _levelLoader->progressUpdated -= {&MpLoadingIndicator::Report, this};
     }
 
     void MpLoadingIndicator::Initialize() {
+        if (_entitlementChecker) _entitlementChecker->BindLobby(_gameStateController, _levelLoader);
         BSML::parse_and_construct(Assets::LoadingIndicator_bsml, _screenController->get_transform(), this);
         auto existingLoadingControl = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::LoadingControl*>().front()->gameObject;
         auto go = UnityEngine::Object::Instantiate(existingLoadingControl, vert->get_transform());

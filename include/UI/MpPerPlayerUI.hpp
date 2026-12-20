@@ -91,4 +91,8 @@ DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::UI, MpPerPlayerUI, System::Obj
     DECLARE_INSTANCE_FIELD(System::Action_1<GlobalNamespace::BeatmapKey>*, updateDifficultyListDelegate);
     DECLARE_INSTANCE_FIELD(System::Action*, clearLocalSelectedBeatmapDelegate);
     DECLARE_INSTANCE_FIELD(System::Action*, updateButtonsEnabledDelegate);
+
+    // A chart change invalidates both pending metadata and queued UI updates.
+    DECLARE_INSTANCE_FIELD(uint32_t, _difficultyRevision);
+    DECLARE_INSTANCE_FIELD(bool, _difficultyReady);
 };

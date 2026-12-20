@@ -6,6 +6,8 @@
 #include "UnityEngine/GameObject.hpp"
 #include "Utilities.hpp"
 #include "logging.hpp"
+#include "songcore/SongCore.hpp"
+#include "beatsaber-hook/safeptr.hpp"
 
 DEFINE_TYPE(MultiplayerCore::UI, CustomEditableBeatmapSelectionView);
 
@@ -17,6 +19,7 @@ namespace MultiplayerCore::UI {
     }
 
     void CustomEditableBeatmapSelectionView::SetBeatmap(by_ref<const GlobalNamespace::BeatmapKey> beatmapKey) {
+        ++_selectionRevision;
         // The generated virtual wrapper dispatches back to this override, even
         // with C++ base qualification. Invoke the base MethodInfo explicitly.
         static auto method = i2c::metadata_getter<&GlobalNamespace::EditableBeatmapSelectionView::SetBeatmap>::method_info();
@@ -35,32 +38,38 @@ namespace MultiplayerCore::UI {
     }
 
     custom_types::Helpers::Coroutine CustomEditableBeatmapSelectionView::SetBeatmapCoroutine(GlobalNamespace::BeatmapKey beatmapKey, std::string levelHash) {
-        auto packet = _mpPlayersDataModel->FindLevelPacket(levelHash);
-        GlobalNamespace::BeatmapLevel* level = nullptr;
-        std::shared_future<GlobalNamespace::BeatmapLevel*> fut;
-        if (!packet) { // level was probably selected by the local player from their installed maps, since no other player had it selected
-            DEBUG("Could not find packet for levelhash {}, falling back to beatsaver", levelHash);
-            fut = _mpBeatmapLevelProvider->GetBeatmapAsync(levelHash);
-            while (fut.valid() && fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) co_yield nullptr;
-            level = fut.get();
-        } else {
-            // create a beatmap level for display
-            level = _mpBeatmapLevelProvider->GetBeatmapFromPacket(packet);
+        // A recommendation describes the chart, not its artwork. Prefer the
+        // installed level and its SongCore preview, even if a packet arrived.
+        GlobalNamespace::BeatmapLevel* level = SongCore::API::Loading::GetLevelByHash(levelHash);
+        if (!level) {
+            auto packet = _mpPlayersDataModel->FindLevelPacket(levelHash);
+            if (packet) {
+                level = _mpBeatmapLevelProvider->GetBeatmapFromPacket(packet);
+            } else {
+                const auto revision = _selectionRevision;
+                safe_ptr<CustomEditableBeatmapSelectionView*> owner(this);
+                safe_ptr<StringW> id(beatmapKey.levelId);
+                auto fut = _mpBeatmapLevelProvider->GetBeatmapFromBeatSaverAsync(levelHash);
+                while (fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) co_yield nullptr;
+                if (!owner || revision != owner->_selectionRevision) co_return;
+                beatmapKey.levelId = id.ptr();
+                try {
+                    level = fut.get();
+                } catch (...) {
+                    WARNING("Preview lookup failed for {}", levelHash);
+                }
+            }
+            if (!level) {
+                _noLevelText->enabled = true;
+                _levelBar->hide = true;
+                co_return;
+            }
+            level = _mpBeatmapLevelProvider->AddBasicBeatmapDataToLevel(level, beatmapKey, packet);
         }
 
-        if (!level) {
-            WARNING("Couldn't get level, returning...");
-            co_return;
-        }
-        
-        // we have a packet to select from, update values correctly without calling base, and setup the levelbar with our own level
         _clearButton->gameObject->SetActive(showClearButton);
         _noLevelText->enabled = false;
         _levelBar->hide = false;
-
-
-        level = _mpBeatmapLevelProvider->AddBasicBeatmapDataToLevel(level, beatmapKey, packet);
-
         _levelBar->Setup(level, beatmapKey.difficulty, beatmapKey.characteristic);
         co_return;
     }

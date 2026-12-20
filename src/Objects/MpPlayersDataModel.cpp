@@ -2,6 +2,7 @@
 #include "GlobalNamespace/BeatmapCharacteristicExtensions.hpp"
 #include "Objects/MpPlayersDataModel.hpp"
 #include "Beatmaps/Packets/MpBeatmapPacket.hpp"
+#include "Beatmaps/NetworkBeatmapLevel.hpp"
 #include "logging.hpp"
 #include "Utilities.hpp"
 
@@ -62,7 +63,7 @@ namespace MultiplayerCore::Objects {
 
     void MpPlayersDataModel::HandleMenuRpcManagerGetRecommendedBeatmap_override(StringW userId) {
         GlobalNamespace::LobbyPlayerData* localPlayerData = nullptr;
-        if (_playersData->TryGetValue(userId, by_ref(localPlayerData)) && localPlayerData) {
+        if (_playersData->TryGetValue(localUserId, by_ref(localPlayerData)) && localPlayerData) {
             SendMpBeatmapPacket(localPlayerData->beatmapKey, nullptr);
         }
 
@@ -89,12 +90,27 @@ namespace MultiplayerCore::Objects {
         auto levelId = beatmapKey.levelId;
         auto hash = HashFromLevelID(levelId);
         if (hash.empty()) {
+            _lastPlayerBeatmapPackets->Remove(localUserId);
             DEBUG("not a custom level, returning...");
             return;
         }
 
         auto levelData = _beatmapLevelProvider->GetBeatmapFromLocalBeatmaps(hash);
-        auto packet = levelData ? MpBeatmapPacket::New_1(levelData, beatmapKey) : FindLevelPacket(hash);
+        MpBeatmapPacket* packet = nullptr;
+        if (levelData) {
+            _lastPlayerBeatmapPackets->Remove(localUserId);
+            packet = MpBeatmapPacket::New_1(levelData, beatmapKey);
+        } else {
+            // Keep the adopted metadata alive when the original sender changes
+            // songs. A late join must see our key, not the sender's latest one.
+            const auto characteristic = GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(beatmapKey.characteristic);
+            packet = GetPlayerPacket(localUserId);
+            if (!packet || std::string(packet->levelHash) != hash || packet->characteristic != characteristic)
+                packet = FindLevelPacket(hash, characteristic);
+            if (packet && packet->difficulty != beatmapKey.difficulty)
+                packet = MpBeatmapPacket::New_1(Beatmaps::NetworkBeatmapLevel::New_ctor(packet), beatmapKey);
+            if (packet) PutPlayerPacket(localUserId, packet);
+        }
         if (!packet) {
             WARNING("Could not get level data for beatmap '{}', returning!", hash);
             return;
@@ -125,7 +141,11 @@ namespace MultiplayerCore::Objects {
     }
 
     Beatmaps::Packets::MpBeatmapPacket* MpPlayersDataModel::FindLevelPacket(std::string_view levelHash) {
-        // Uppercase the hash we get just in case
+        return FindLevelPacket(levelHash, nullptr);
+    }
+
+    Beatmaps::Packets::MpBeatmapPacket* MpPlayersDataModel::FindLevelPacket(std::string_view levelHash, StringW characteristic) {
+        // A network packet only contains difficulties for its own characteristic.
         auto upperHash = std::string(levelHash);
         std::transform(upperHash.begin(), upperHash.end(), upperHash.begin(), toupper);
 
@@ -136,7 +156,7 @@ namespace MultiplayerCore::Objects {
             std::string packetHash(p->levelHash);
             DEBUG("Found packetHash {}", packetHash);
             std::transform(packetHash.begin(), packetHash.end(), packetHash.begin(), toupper);
-            if (packetHash == upperHash) {
+            if (packetHash == upperHash && (!characteristic || p->characteristic == characteristic)) {
                 packet = p;
                 break;
             }

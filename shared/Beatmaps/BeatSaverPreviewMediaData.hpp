@@ -30,6 +30,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::Beatmaps, BeatSaverPreviewMedi
         GlobalNamespace::IPreviewMediaData* i_IPreviewMediaData() noexcept { return reinterpret_cast<GlobalNamespace::IPreviewMediaData*>(this); }
     private:
         std::string _levelHash;
+        unsigned _coverUsers = 0;
         int _coverGeneration = 0;
         int _audioGeneration = 0;
         static custom_types::Helpers::Coroutine LoadAudio(safe_ptr<System::Object*> rootedOwner,

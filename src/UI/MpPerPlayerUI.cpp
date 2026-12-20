@@ -130,6 +130,8 @@ namespace MultiplayerCore::UI {
 
     void MpPerPlayerUI::Dispose() {
         // Dispose
+        ++_difficultyRevision;
+        _difficultyReady = false;
         // Remove Event Listeners
         _lobbyViewController->remove_didActivateEvent(didActivateDelegate);
         _gameServerLobbyFlowCoordinator->_selectModifiersViewController->remove_didActivateEvent(modifierSelectionDidActivateDelegate);
@@ -329,13 +331,14 @@ namespace MultiplayerCore::UI {
             ERROR("LevelSelectionFlowCoordinator::State is null, returning...");
             return;
         }
-        _currentBeatmapKey = state->beatmapKey;
-        UpdateDifficultyListWithBeatmapKey(_currentBeatmapKey);
+        UpdateDifficultyListWithBeatmapKey(state->beatmapKey);
     }
 
     void MpPerPlayerUI::ClearLocalSelectedBeatmap() {
-        // ClearLocalSelectedBeatmap
-        if (segmentVert) {
+        ++_difficultyRevision;
+        _difficultyReady = false;
+        if (_allowedDifficulties) _allowedDifficulties->Clear();
+        if (segmentVert && !segmentVert->m_CachedPtr.IsNull()) {
             segmentVert->gameObject->SetActive(false);
         }
         _currentBeatmapKey = GlobalNamespace::BeatmapKey();
@@ -343,12 +346,11 @@ namespace MultiplayerCore::UI {
 
 
     void MpPerPlayerUI::UpdateDifficultyListWithBeatmapKey(GlobalNamespace::BeatmapKey beatmapKey) {
-        // UpdateDifficultyListWithBeatmapKey
+        // The old buttons must stop accepting clicks before the new key is published.
+        ClearLocalSelectedBeatmap();
         _currentBeatmapKey = beatmapKey;
         if (!_currentBeatmapKey.IsValid()) {
             DEBUG("Selected BeatmapKey invalid, disabling difficulty selector");
-            if (segmentVert) segmentVert->gameObject->SetActive(false);
-            else ERROR("segmentVert is null, returning...");
             return;
         }
 
@@ -356,37 +358,24 @@ namespace MultiplayerCore::UI {
         if (!levelHash.empty() && _beatmapLevelProvider) {
             DEBUG("Level is custom, trying to get beatmap for hash {}", levelHash);
             std::shared_future fut = _beatmapLevelProvider->GetBeatmapAsync(levelHash);
-            BSML::MainThreadScheduler::AwaitFuture(fut, [fut, levelHash, this](){
-                auto levelOpt = i2c::try_cast<MultiplayerCore::Beatmaps::Abstractions::MpBeatmapLevel*>(fut.get());
-                if (!(levelOpt != nullptr)) {
-                    ERROR("Failed to get level for hash {}", levelHash);
-                    return;
-                }
-
-                auto level = levelOpt;
-                if (level->requirements.empty()) {
-                    ERROR("Level {} has empty requirements, this should not happen, falling back to packet", levelHash);
-                    // Fallback to getting packet
-                    auto packet = _playersDataModel->FindLevelPacket(levelHash);
-                    if (packet) {
-                        level = i2c::try_cast<MultiplayerCore::Beatmaps::Abstractions::MpBeatmapLevel*>(_beatmapLevelProvider->GetBeatmapFromPacket(packet));
-                    }
-                    if (!level) {
-                        ERROR("Failed to get level from packet for hash {}", levelHash);
-                        return;
-                    }
-                    if (level->requirements.empty()) {
-                        ERROR("Level packet {} also has empty requirements, this should not happen...", levelHash);
+            BSML::MainThreadScheduler::AwaitFuture(fut, [fut, levelHash, this, owner = safe_ptr<MpPerPlayerUI*>(this), revision = _difficultyRevision](){
+                if (revision != _difficultyRevision || !_currentBeatmapKey.IsValid()) return;
+                auto characteristic = GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(_currentBeatmapKey.characteristic);
+                auto level = i2c::try_cast<MultiplayerCore::Beatmaps::Abstractions::MpBeatmapLevel*>(fut.get());
+                if (!level || !level->requirements.contains(std::string(characteristic)) ||
+                    level->requirements.at(std::string(characteristic)).empty()) {
+                    auto packet = _playersDataModel->FindLevelPacket(levelHash, characteristic);
+                    if (!packet || packet->requirements.empty()) {
                         UpdateDifficultyList(ListW<StringW>::New(Utils::EnumUtils::GetEnumName<GlobalNamespace::BeatmapDifficulty>(_currentBeatmapKey.difficulty)));
                         return;
                     }
-                }
-                auto reqCharItr = level->requirements.find(std::string(::GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(_currentBeatmapKey.characteristic)));
-                if (reqCharItr == level->requirements.end()) {
-                    ERROR("Level {} failed to get requirements for characteristic {}", levelHash, std::string(::GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(_currentBeatmapKey.characteristic)));
+                    ListW<StringW> items = ListW<StringW>::New(packet->requirements.size());
+                    for (const auto& [key, value] : packet->requirements)
+                        items->Add(Utils::EnumUtils::GetEnumName<GlobalNamespace::BeatmapDifficulty>(key));
+                    UpdateDifficultyList(items);
                     return;
                 }
-                DEBUG("Got level {} Requirements for characteristic {} count {}", levelHash, std::string(::GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(_currentBeatmapKey.characteristic)), reqCharItr->second.size());
+                auto reqCharItr = level->requirements.find(std::string(characteristic));
                 // Hacky we use requirements to get the available difficulties
                 ListW<StringW> difficulties = ListW<StringW>::New(reqCharItr->second.size());
                 for (const auto& [key, value] : reqCharItr->second) {
@@ -461,8 +450,9 @@ namespace MultiplayerCore::UI {
             _allowedDifficulties->Add(diff);
         }
 
-        // Updating UI has to be done on the main thread
-        BSML::MainThreadScheduler::Schedule([this, owner = safe_ptr<MpPerPlayerUI*>(this)](){
+        // SetTexts and SelectCellWithNumber may themselves invoke change callbacks.
+        BSML::MainThreadScheduler::Schedule([this, owner = safe_ptr<MpPerPlayerUI*>(this), revision = _difficultyRevision](){
+            if (revision != _difficultyRevision || !_currentBeatmapKey.IsValid()) return;
             if (!segmentVert || segmentVert->m_CachedPtr.IsNull() || !difficultyControl || difficultyControl->m_CachedPtr.IsNull()) return;
             if (_allowedDifficulties->Count > 1) {
                 segmentVert->gameObject->SetActive(true);
@@ -471,6 +461,7 @@ namespace MultiplayerCore::UI {
                 if (index >= 0) {
                     difficultyControl->SelectCellWithNumber(index);
                 }
+                if (revision == _difficultyRevision) _difficultyReady = true;
             } else {
                 DEBUG("Less than 2 Difficulties available disabling selector");
                 segmentVert->gameObject->SetActive(false);
@@ -480,7 +471,9 @@ namespace MultiplayerCore::UI {
 
     void MpPerPlayerUI::SetSelectedDifficulty(HMUI::SegmentedControl* control, int index)
     {
-        // SetSelectedDifficulty
+        if (!_difficultyReady || !_currentBeatmapKey.IsValid() || !_allowedDifficulties ||
+            index < 0 || index >= _allowedDifficulties->Count || !_gameServerLobbyFlowCoordinator ||
+            !_gameServerLobbyFlowCoordinator->_lobbyPlayersDataModel) return;
         auto diffName = _allowedDifficulties->get_Item(index);
         auto diff = Utils::EnumUtils::GetEnumValue<GlobalNamespace::BeatmapDifficulty>(diffName->Replace("Expert+", "ExpertPlus"));
         if (diff.value__ == -1) {

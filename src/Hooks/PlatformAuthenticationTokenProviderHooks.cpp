@@ -12,6 +12,8 @@
 #include "Oculus/Platform/Models/UserProof.hpp"
 #include "custom-types/delegate.hpp"
 #include <mutex>
+#include "Hooks/LanSession.hpp"
+
 namespace MultiplayerCore::Hooks {
 static std::mutex credentialsMutex;
 static LegacyCredentials credentials;
@@ -36,6 +38,20 @@ MAKE_AUTO_HOOK_ORIG_MATCH(PlatformAuthenticationTokenProvider_GetXPlatformAccess
     const std::string userId(self->_userId);
     const std::string graphUrl(NetworkConfigHooks::GetCurrentServer()->graphUrl);
     { std::lock_guard lock(credentialsMutex); credentials = {}; }
+    // Local test servers accept an identity without a platform proof. The game
+    // needs a non-empty handle to proceed. Never send it as a credential.
+    if (NetworkConfigHooks::GetCurrentServer()->localTest) {
+        if (cancellationToken.IsCancellationRequested) task->TrySetCanceled(cancellationToken);
+        else if (userId.empty() || !IsLanEndpoint(graphUrl)) {
+            ERROR("Local test requires a player identity and a private IPv4 server");
+            task->TrySetResult(XPlatformAccessTokenData::getStaticF_invalid());
+        } else {
+            INFO("Starting local test session without platform verification");
+            { std::lock_guard lock(credentialsMutex); credentials = {graphUrl, userId, true}; }
+            task->TrySetResult(XPlatformAccessTokenData(StringW(LocalSessionMarker), GlobalNamespace::PlatformEnvironment::Production));
+        }
+        return task.ptr();
+    }
     // The legacy master verifies Oculus user proofs, not XPlatform tokens.
     // A failed proof is a failed login; never synthesize a successful credential.
     Oculus::Platform::Users::GetUserProof()->OnComplete(
@@ -47,8 +63,7 @@ MAKE_AUTO_HOOK_ORIG_MATCH(PlatformAuthenticationTokenProvider_GetXPlatformAccess
                     task->TrySetResult(XPlatformAccessTokenData::getStaticF_invalid());
                     return;
                 }
-                std::string proof(message->Data->Value);
-                { std::lock_guard lock(credentialsMutex); credentials = {graphUrl, userId, proof}; }
+                { std::lock_guard lock(credentialsMutex); credentials = {graphUrl, userId, false}; }
                 task->TrySetResult(XPlatformAccessTokenData(message->Data->Value, GlobalNamespace::PlatformEnvironment::Production));
             })));
     il2cpp_thread([task, cancellationSource, cancellationToken]() mutable {

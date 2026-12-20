@@ -35,5 +35,6 @@ namespace MultiplayerCore {
         int multiplayerPort;
         bool forceGameLift = true; // Deprecated
         bool disableSSL;
+        bool localTest = false;
     };
 }

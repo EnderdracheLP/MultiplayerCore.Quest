@@ -1,4 +1,6 @@
 #include "Networking/MultiplayerTypes.hpp"
+#include "GlobalNamespace/LocalMultiplayerSyncState_3.hpp"
+#include "GlobalNamespace/LocalStateBuffer_3.hpp"
 #include "NodePoseSyncState/MpNodePoseSyncStateManager.hpp"
 #include "logging.hpp"
 DEFINE_TYPE(MultiplayerCore::NodePoseSyncState, MpNodePoseSyncStateManager);
@@ -26,15 +28,19 @@ namespace MultiplayerCore::NodePoseSyncState {
     }
 
     void MpNodePoseSyncStateManager::HandleNodePoseSyncUpdateReceived(MpNodePoseSyncStatePacket* data, GlobalNamespace::IBeatSaberConnectedPlayer* player) {
-        if (MultiplayerCore::ConnectedPlayer(player)->get_isConnectionOwner()) {
-            DEBUG("Updating node pose sync frequency to following values: delta: {}ms, full: {}ms", data->deltaUpdateFrequencyMs, data->fullStateUpdateFrequencyMs);
-            bool shouldForceUpdate = deltaUpdateFrequencyMs != data->deltaUpdateFrequencyMs || fullStateUpdateFrequencyMs != data->fullStateUpdateFrequencyMs;
-            deltaUpdateFrequencyMs = data->deltaUpdateFrequencyMs;
-            fullStateUpdateFrequencyMs= data->fullStateUpdateFrequencyMs;
-            if (shouldForceUpdate) {
-                DEBUG("Forcing new state buffer update");
-                _localState = nullptr;
-            }
+        auto sender = MultiplayerCore::ConnectedPlayer(player);
+        if (!sender || !sender->get_isConnectionOwner() || !data) return;
+        const auto delta = data->deltaUpdateFrequencyMs;
+        const auto full = data->fullStateUpdateFrequencyMs;
+        if (delta <= 0 || full <= 0) return;
+
+        // Keep the next buffer's defaults and the current send cadence in sync.
+        // Recreating the state would reset IDs, delta history and the current sample.
+        deltaUpdateFrequencyMs = delta;
+        fullStateUpdateFrequencyMs = full;
+        if (auto buffer = _localState ? _localState->_stateBuffer : nullptr) {
+            buffer->_deltaUpdateFrequency = delta;
+            buffer->_fullStateUpdateFrequency = full;
         }
     }
 
