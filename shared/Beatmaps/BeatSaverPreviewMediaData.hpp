@@ -26,4 +26,5 @@ DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::Beatmaps, BeatSaverPreviewMedi
         GlobalNamespace::IPreviewMediaData* i_IPreviewMediaData() noexcept { return reinterpret_cast<GlobalNamespace::IPreviewMediaData*>(this); }
     private:
         std::string _levelHash;
+        unsigned _coverUsers = 0;
 };
