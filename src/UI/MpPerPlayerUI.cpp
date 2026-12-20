@@ -353,35 +353,23 @@ namespace MultiplayerCore::UI {
             std::shared_future fut = _beatmapLevelProvider->GetBeatmapAsync(levelHash);
             BSML::MainThreadScheduler::AwaitFuture(fut, [fut, levelHash, this](){
                 auto levelOpt = il2cpp_utils::try_cast<MultiplayerCore::Beatmaps::Abstractions::MpBeatmapLevel>(fut.get());
-                if (!levelOpt.has_value()) {
-                    ERROR("Failed to get level for hash {}", levelHash);
-                    return;
-                }
-
-                auto level = levelOpt.value();
-                if (level->requirements.empty()) {
-                    ERROR("Level {} has empty requirements, this should not happen, falling back to packet", levelHash);
-                    // Fallback to getting packet
-                    auto packet = _playersDataModel->FindLevelPacket(levelHash);
-                    if (packet) {
-                        level = il2cpp_utils::try_cast<MultiplayerCore::Beatmaps::Abstractions::MpBeatmapLevel>(_beatmapLevelProvider->GetBeatmapFromPacket(packet)).value_or(nullptr);
-                    }
-                    if (!level) {
-                        ERROR("Failed to get level from packet for hash {}", levelHash);
-                        return;
-                    }
-                    if (level->requirements.empty()) {
-                        ERROR("Level packet {} also has empty requirements, this should not happen...", levelHash);
+                if (!_currentBeatmapKey.IsValid() || HashFromLevelID(_currentBeatmapKey.levelId) != levelHash) return;
+                StringW characteristic = _currentBeatmapKey.beatmapCharacteristic->serializedName;
+                auto level = levelOpt.value_or(nullptr);
+                if (!level || !level->requirements.contains(std::string(characteristic)) ||
+                    level->requirements.at(std::string(characteristic)).empty()) {
+                    auto packet = _playersDataModel->FindLevelPacket(levelHash, characteristic);
+                    if (!packet || packet->requirements.empty()) {
                         UpdateDifficultyList(ListW<StringW>::New(Utils::EnumUtils::GetEnumName<GlobalNamespace::BeatmapDifficulty>(_currentBeatmapKey.difficulty)));
                         return;
                     }
-                }
-                auto reqCharItr = level->requirements.find(_currentBeatmapKey.beatmapCharacteristic->serializedName);
-                if (reqCharItr == level->requirements.end()) {
-                    ERROR("Level {} failed to get requirements for characteristic {}", levelHash, _currentBeatmapKey.beatmapCharacteristic->serializedName);
+                    ListW<StringW> items = ListW<StringW>::New(packet->requirements.size());
+                    for (const auto& [key, value] : packet->requirements)
+                        items->Add(Utils::EnumUtils::GetEnumName<GlobalNamespace::BeatmapDifficulty>(key));
+                    UpdateDifficultyList(items);
                     return;
                 }
-                DEBUG("Got level {} Requirements for characteristic {} count {}", levelHash, _currentBeatmapKey.beatmapCharacteristic->serializedName, reqCharItr->second.size());
+                auto reqCharItr = level->requirements.find(std::string(characteristic));
                 // Hacky we use requirements to get the available difficulties
                 ListW<StringW> difficulties = ListW<StringW>::New(reqCharItr->second.size());
                 for (const auto& [key, value] : reqCharItr->second) {
