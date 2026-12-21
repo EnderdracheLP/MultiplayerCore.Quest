@@ -67,12 +67,12 @@ namespace MultiplayerCore::Beatmaps::Packets {
                 writer->Put(StringW(req));
         }
 
-        // on quest we can just read contributors size as it can't be null
+        // The wire format puts role before name, unlike Contributor.
         writer->Put(uint8_t(contributors.size()));
-        for (const auto& [role, name, iconPath] : contributors) {
-            writer->Put(StringW(role));
-            writer->Put(StringW(name));
-            writer->Put(StringW(iconPath));
+        for (const auto& contributor : contributors) {
+            writer->Put(StringW(contributor.role));
+            writer->Put(StringW(contributor.name));
+            writer->Put(StringW(contributor.iconPath));
         }
 
         writer->Put(uint8_t(mapColors.size()));
@@ -104,12 +104,13 @@ namespace MultiplayerCore::Beatmaps::Packets {
         }
 
         auto contributorCount = reader->GetByte();
-        for (std::size_t i = 0; i < contributorCount; i++)
-            contributors.emplace_back(
-                reader->GetString(),
-                reader->GetString(),
-                reader->GetString()
-            );
+        for (std::size_t i = 0; i < contributorCount; i++) {
+            // Advance the reader in wire order before calling the constructor.
+            const std::string role(reader->GetString());
+            const std::string name(reader->GetString());
+            const std::string iconPath(reader->GetString());
+            contributors.emplace_back(name, role, iconPath);
+        }
 
         auto colorCount = reader->GetByte();
         for (std::size_t i = 0; i < colorCount; i++) {
