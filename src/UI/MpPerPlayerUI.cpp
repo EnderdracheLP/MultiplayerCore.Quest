@@ -19,6 +19,7 @@
 #include "GlobalNamespace/BeatmapLevelSelectionMask.hpp"
 #include "GlobalNamespace/BeatmapDifficultyMask.hpp"
 #include "GlobalNamespace/BeatmapDifficultyMaskExtensions.hpp"
+#include "GlobalNamespace/BeatmapDifficultySerializedMethods.hpp"
 #include "GlobalNamespace/ILobbyPlayersDataModel.hpp"
 #include "GlobalNamespace/SelectModifiersViewController.hpp"
 #include "GlobalNamespace/GameplayModifiersPanelController.hpp"
@@ -49,6 +50,9 @@ std::future<T> finished_future(T& value) {
     return p.get_future();
 }
 namespace MultiplayerCore::UI {
+    using GlobalNamespace::BeatmapDifficulty;
+    using GlobalNamespace::BeatmapDifficultySerializedMethods;
+
     // Setting toggle triggers setters, guard every set_Value with this to prevent unwanted state resets
     bool skipUpdateHandler = false;
 
@@ -360,12 +364,12 @@ namespace MultiplayerCore::UI {
                     level->requirements.at(std::string(characteristic)).empty()) {
                     auto packet = _playersDataModel->FindLevelPacket(levelHash, characteristic);
                     if (!packet || packet->requirements.empty()) {
-                        UpdateDifficultyList(ListW<StringW>::New(Utils::EnumUtils::GetEnumName<GlobalNamespace::BeatmapDifficulty>(_currentBeatmapKey.difficulty)));
+                        UpdateDifficultyList(ListW<StringW>::New(BeatmapDifficultySerializedMethods::SerializedName(_currentBeatmapKey.difficulty)));
                         return;
                     }
                     ListW<StringW> items = ListW<StringW>::New(packet->requirements.size());
                     for (const auto& [key, value] : packet->requirements)
-                        items->Add(Utils::EnumUtils::GetEnumName<GlobalNamespace::BeatmapDifficulty>(key));
+                        items->Add(BeatmapDifficultySerializedMethods::SerializedName(key));
                     UpdateDifficultyList(items);
                     return;
                 }
@@ -373,7 +377,7 @@ namespace MultiplayerCore::UI {
                 // Hacky we use requirements to get the available difficulties
                 ListW<StringW> difficulties = ListW<StringW>::New(reqCharItr->second.size());
                 for (const auto& [key, value] : reqCharItr->second) {
-                    difficulties->Add(Utils::EnumUtils::GetEnumName<GlobalNamespace::BeatmapDifficulty>(key));
+                    difficulties->Add(BeatmapDifficultySerializedMethods::SerializedName(key));
                 }
                 UpdateDifficultyList(difficulties);
             });
@@ -389,7 +393,7 @@ namespace MultiplayerCore::UI {
                 ListW<StringW> difficulties = ListW<StringW>::New();
                 while (enumerator->i___System__Collections__IEnumerator()->MoveNext())
                 {
-                    auto diffName = Utils::EnumUtils::GetEnumName<GlobalNamespace::BeatmapDifficulty>(enumerator->Current.value__)->Replace("ExpertPlus", "Expert+");
+                    auto diffName = BeatmapDifficultySerializedMethods::SerializedName(enumerator->Current);
                     DEBUG("Adding difficulty {}", diffName);
                     difficulties->Add(diffName);
                 }
@@ -413,12 +417,13 @@ namespace MultiplayerCore::UI {
             return;
         }
         auto diffMask = upm.value()->selectionMask.difficulties;
-        for (auto& diff : difficulties) {
-            // DEBUG("Checking if difficulty {} is in selection mask", diff);
-            if (GlobalNamespace::BeatmapDifficultyMaskExtensions::Contains(diffMask, Utils::EnumUtils::GetEnumValue<GlobalNamespace::BeatmapDifficulty>(diff))) {
-                DEBUG("Allowed difficulty {}", diff);
-                _allowedDifficulties->Add(diff->Replace("ExpertPlus", "Expert+"));
-            }
+        std::vector<BeatmapDifficulty> allowed;
+        for (auto& name : difficulties) {
+            BeatmapDifficulty difficulty;
+            if (!BeatmapDifficultySerializedMethods::BeatmapDifficultyFromSerializedName(name, byref(difficulty)))
+                continue;
+            if (GlobalNamespace::BeatmapDifficultyMaskExtensions::Contains(diffMask, difficulty))
+                allowed.push_back(difficulty);
         }
 
         if (!segmentVert || !difficultyControl) {
@@ -426,30 +431,16 @@ namespace MultiplayerCore::UI {
             return;
         }
 
-        // Sort difficulties from Easy to ExpertPlus by enum value
-        std::vector<std::string> sortedDifficulties(_allowedDifficulties->Count);
-        for (int i = 0; i < _allowedDifficulties->Count; i++) {
-            sortedDifficulties[i] = static_cast<std::string>(_allowedDifficulties->get_Item(i));
-        }
-        std::sort(sortedDifficulties.begin(), sortedDifficulties.end(), [](const std::string& a, const std::string& b) {
-            std::string aNorm = a, bNorm = b;
-            if (aNorm == "Expert+") aNorm = "ExpertPlus";
-            if (bNorm == "Expert+") bNorm = "ExpertPlus";
-            auto aVal = Utils::EnumUtils::GetEnumValue<GlobalNamespace::BeatmapDifficulty>(aNorm);
-            auto bVal = Utils::EnumUtils::GetEnumValue<GlobalNamespace::BeatmapDifficulty>(bNorm);
-            return aVal.value__ < bVal.value__;
-        });
-        _allowedDifficulties->Clear();
-        for (auto& diff : sortedDifficulties) {
-            _allowedDifficulties->Add(diff);
-        }
+        std::sort(allowed.begin(), allowed.end(), [](auto a, auto b) { return a.value__ < b.value__; });
+        for (auto difficulty : allowed)
+            _allowedDifficulties->Add(BeatmapDifficultySerializedMethods::SerializedName(difficulty)->Replace("ExpertPlus", "Expert+"));
 
         // Updating UI has to be done on the main thread
         BSML::MainThreadScheduler::Schedule([this](){
             if (_allowedDifficulties->Count > 1) {
                 segmentVert->gameObject->SetActive(true);
                 difficultyControl->SetTexts(_allowedDifficulties->i___System__Collections__Generic__IReadOnlyList_1_T_(), nullptr);
-                int index = _allowedDifficulties->IndexOf(Utils::EnumUtils::GetEnumName(_currentBeatmapKey.difficulty)->Replace("ExpertPlus", "Expert+"));
+                int index = _allowedDifficulties->IndexOf(BeatmapDifficultySerializedMethods::SerializedName(_currentBeatmapKey.difficulty)->Replace("ExpertPlus", "Expert+"));
                 if (index >= 0) {
                     difficultyControl->SelectCellWithNumber(index);
                 }
@@ -464,8 +455,8 @@ namespace MultiplayerCore::UI {
     {
         // SetSelectedDifficulty
         auto diffName = _allowedDifficulties->get_Item(index);
-        auto diff = Utils::EnumUtils::GetEnumValue<GlobalNamespace::BeatmapDifficulty>(diffName->Replace("Expert+", "ExpertPlus"));
-        if (diff.value__ == -1) {
+        BeatmapDifficulty diff;
+        if (!BeatmapDifficultySerializedMethods::BeatmapDifficultyFromSerializedName(diffName, byref(diff))) {
             ERROR("Failed to get difficulty value for {}", diffName);
             return;
         }
