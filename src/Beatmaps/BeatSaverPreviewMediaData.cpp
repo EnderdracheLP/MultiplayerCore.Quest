@@ -1,4 +1,5 @@
 #include "Beatmaps/BeatSaverPreviewMediaData.hpp"
+#include "Beatmaps/PreviewVersion.hpp"
 #include "logging.hpp"
 #include "tasks.hpp"
 
@@ -6,6 +7,7 @@
 #include "UnityEngine/Networking/UnityWebRequest.hpp"
 #include "UnityEngine/Networking/UnityWebRequestAsyncOperation.hpp"
 #include "UnityEngine/Networking/DownloadHandlerAudioClip.hpp"
+#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 #include "UnityEngine/AudioType.hpp"
 #include "bsml/shared/Helpers/utilities.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
@@ -24,6 +26,8 @@ namespace MultiplayerCore::Beatmaps {
     }
 
     Task_1<UnityEngine::Sprite*>* BeatSaverPreviewMediaData::GetCoverSpriteAsync() {
+        // Both lobby bars can be waiting on the same task before cover art arrives.
+        ++_coverUsers;
         if (_cachedCoverImage && !_cachedCoverImage->m_CachedPtr.IsNull()) {
             return Task_1<UnityEngine::Sprite*>::FromResult(_cachedCoverImage);
         } else {
@@ -31,29 +35,20 @@ namespace MultiplayerCore::Beatmaps {
         }
 
         if (!_coverImageTask || _coverImageTask->IsCancellationRequested) {
-            _coverImageTask = StartTask<UnityEngine::Sprite*>([this]() -> UnityEngine::Sprite* {
-                auto beatmapRes = BeatSaver::API::GetBeatmapByHash(_levelHash);
+            _coverImageTask = StartTask<UnityEngine::Sprite*>([levelHash = _levelHash]() -> UnityEngine::Sprite* {
+                auto beatmapRes = BeatSaver::API::GetBeatmapByHash(levelHash);
                 if (beatmapRes.DataParsedSuccessful()) {
                     auto versions = beatmapRes.responseData->GetVersions();
-                    const auto& v = std::find_if(versions.begin(), versions.end(),
-                        [levelHash = std::string_view(this->_levelHash)](const auto& bv){ return bv.GetHash().size() == levelHash.size() && std::ranges::equal(bv.GetHash(), levelHash,
-                            [](char a, char b){
-                                return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-                            });
-                        }
-                    );
+                    auto v = FindPreviewVersion(versions, levelHash, PreviewKind::Cover);
                     if (v == versions.end()) return (UnityEngine::Sprite*)nullptr;
                     
                     auto coverOpt = v->GetCoverImage();
                     if (coverOpt.has_value()) {
-                        auto coverBytes = ArrayW(coverOpt.value());
-                        
                         std::atomic<bool> done = false;
-                        // TODO: Maybe use safeptr or something to make sure it can't get GC'd
                         std::atomic<UnityEngine::Sprite*> result = nullptr;
-                        BSML::MainThreadScheduler::Schedule([coverBytes, &result, &done](){
+                        BSML::MainThreadScheduler::Schedule([bytes = std::move(*coverOpt), &result, &done]() mutable {
                             try {
-                                result = BSML::Utilities::LoadSpriteRaw(coverBytes);
+                                result = BSML::Utilities::LoadSpriteRaw(ArrayW(bytes));
                                 done = true;
                             } catch (...) {
                                 ERROR("Exception while loading cover image");
@@ -80,18 +75,12 @@ namespace MultiplayerCore::Beatmaps {
         }
 
         if (!_audioClipTask || _audioClipTask->IsCancellationRequested) {
-            _audioClipTask = StartTask<UnityEngine::AudioClip*>([this]() -> UnityEngine::AudioClip* {
-                auto beatmapRes = BeatSaver::API::GetBeatmapByHash(_levelHash);
+            _audioClipTask = StartTask<UnityEngine::AudioClip*>([levelHash = _levelHash]() -> UnityEngine::AudioClip* {
+                auto beatmapRes = BeatSaver::API::GetBeatmapByHash(levelHash);
 
                 if (beatmapRes.DataParsedSuccessful()) {
                     const auto& versions = beatmapRes.responseData->GetVersions();
-                    const auto& v = std::find_if(versions.begin(), versions.end(),
-                        [levelHash = std::string_view(this->_levelHash)](const auto& bv){ return bv.GetHash().size() == levelHash.size() && std::ranges::equal(bv.GetHash(), levelHash,
-                            [](char a, char b){
-                                return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-                            });
-                        }
-                    );                    
+                    auto v = FindPreviewVersion(versions, levelHash, PreviewKind::Audio);
                     if (v == versions.end()) return (UnityEngine::AudioClip*)nullptr;
 
                     auto webRequest = UnityEngine::Networking::UnityWebRequestMultimedia::GetAudioClip(v->GetPreviewURL(), UnityEngine::AudioType::MPEG);
@@ -100,8 +89,13 @@ namespace MultiplayerCore::Beatmaps {
 
                     std::atomic<bool> done = false;
                     std::atomic<UnityEngine::AudioClip*> result = nullptr;
-                    BSML::MainThreadScheduler::Schedule([webRequest, &result, &done](){
-                        result = UnityEngine::Networking::DownloadHandlerAudioClip::GetContent(webRequest);
+                    // The scheduler stores native callbacks, which do not keep managed requests alive.
+                    BSML::MainThreadScheduler::Schedule([request = SafePtr<UnityEngine::Networking::UnityWebRequest>(webRequest), &result, &done]() {
+                        try {
+                            result = UnityEngine::Networking::DownloadHandlerAudioClip::GetContent(request.ptr());
+                        } catch (...) {
+                            ERROR("Exception while loading preview audio");
+                        }
                         done = true;
                     });
                     while (!done) std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -116,6 +110,7 @@ namespace MultiplayerCore::Beatmaps {
     }
 
     void BeatSaverPreviewMediaData::UnloadCoverSprite() {
+        if (!_coverUsers || --_coverUsers != 0) return;
         if (_cachedCoverImage && !_cachedCoverImage->m_CachedPtr.IsNull()) {
             if (_cachedCoverImage->texture && !_cachedCoverImage->texture->m_CachedPtr.IsNull())
                 UnityEngine::Object::Destroy(_cachedCoverImage->texture);

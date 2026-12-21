@@ -40,6 +40,8 @@ DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::UI, MpPerPlayerUI, System::Obj
 
     // Values
     DECLARE_INSTANCE_FIELD(GlobalNamespace::BeatmapKey, _currentBeatmapKey);
+    DECLARE_INSTANCE_FIELD(uint32_t, _difficultyRevision);
+    DECLARE_INSTANCE_FIELD(bool, _difficultyReady);
     DECLARE_INSTANCE_FIELD(ListW<StringW>, _allowedDifficulties);
 
     DECLARE_OVERRIDE_METHOD_MATCH(void, Initialize, &::Zenject::IInitializable::Initialize);
