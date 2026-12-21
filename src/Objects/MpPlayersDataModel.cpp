@@ -60,7 +60,7 @@ namespace MultiplayerCore::Objects {
 
     void MpPlayersDataModel::HandleMenuRpcManagerGetRecommendedBeatmap_override(StringW userId) {
         GlobalNamespace::LobbyPlayerData* localPlayerData = nullptr;
-        if (_playersData->TryGetValue(userId, byref(localPlayerData)) && localPlayerData) {
+        if (_playersData->TryGetValue(localUserId, byref(localPlayerData)) && localPlayerData) {
             SendMpBeatmapPacket(localPlayerData->beatmapKey, nullptr);
         }
 
