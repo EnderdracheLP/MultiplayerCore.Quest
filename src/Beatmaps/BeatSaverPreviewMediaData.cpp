@@ -24,6 +24,8 @@ namespace MultiplayerCore::Beatmaps {
     }
 
     Task_1<UnityEngine::Sprite*>* BeatSaverPreviewMediaData::GetCoverSpriteAsync() {
+        // Both lobby bars can be waiting on the same task before cover art arrives.
+        ++_coverUsers;
         if (_cachedCoverImage && !_cachedCoverImage->m_CachedPtr.IsNull()) {
             return Task_1<UnityEngine::Sprite*>::FromResult(_cachedCoverImage);
         } else {
@@ -116,6 +118,7 @@ namespace MultiplayerCore::Beatmaps {
     }
 
     void BeatSaverPreviewMediaData::UnloadCoverSprite() {
+        if (!_coverUsers || --_coverUsers != 0) return;
         if (_cachedCoverImage && !_cachedCoverImage->m_CachedPtr.IsNull()) {
             if (_cachedCoverImage->texture && !_cachedCoverImage->texture->m_CachedPtr.IsNull())
                 UnityEngine::Object::Destroy(_cachedCoverImage->texture);
