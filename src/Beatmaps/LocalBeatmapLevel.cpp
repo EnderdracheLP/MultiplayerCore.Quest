@@ -36,31 +36,32 @@ namespace MultiplayerCore::Beatmaps {
         _localLevel = localLevel;
         set_levelHash(static_cast<std::string>(hash));
 
-        auto extraSongData = ExtraSongData::FromBeatmapLevel(localLevel);
-        if (extraSongData.has_value()) {
-            DEBUG("Got extra song data for level {}", hash);
-            auto& difficulties = extraSongData->difficulties;
-            for (const auto& difficulty : difficulties) {
-                if (difficulty.additionalDifficultyData) {
-                    auto& list = requirements[difficulty.beatmapCharacteristicName][difficulty.difficulty.value__];
-                    for (const auto& req : difficulty.additionalDifficultyData->requirements)
-                        list.emplace_back(req);
-                }
+        auto custom = il2cpp_utils::try_cast<SongCore::SongLoader::CustomBeatmapLevel>(localLevel).value_or(nullptr);
+        if (!custom) return;
+        auto info = custom->get_CustomSaveDataInfo();
+        if (!info) return;
+        auto details = info->get().TryGetBasicLevelDetails();
+        if (!details) return;
 
-                difficultyColors[difficulty.beatmapCharacteristicName][difficulty.difficulty.value__] =
-                    Abstractions::DifficultyColors(
-                        difficulty.colorLeft, difficulty.colorRight,
-                        difficulty.envColorLeft, difficulty.envColorRight,
-                        difficulty.envColorLeftBoost, difficulty.envColorRightBoost,
-                        difficulty.obstacleColor
-                    );
+        // ExtraSongData fills absent color channels with white. Preserve optional channels on the wire.
+        for (const auto& [characteristic, charts] : details->get().characteristicNameToBeatmapDetailsSet) {
+            for (const auto& [difficulty, chart] : charts.difficultyToDifficultyBeatmapDetails) {
+                auto index = static_cast<uint32_t>(difficulty);
+                requirements[characteristic][index].assign(chart.requirements.begin(), chart.requirements.end());
+                if (!chart.customColors) continue;
+                const auto& colors = *chart.customColors;
+                Abstractions::DifficultyColors entry;
+                entry.colorLeft = colors.colorLeft;
+                entry.colorRight = colors.colorRight;
+                entry.envColorLeft = colors.envColorLeft;
+                entry.envColorRight = colors.envColorRight;
+                entry.envColorLeftBoost = colors.envColorLeftBoost;
+                entry.envColorRightBoost = colors.envColorRightBoost;
+                entry.obstacleColor = colors.obstacleColor;
+                if (entry.AnyAreNotNull()) difficultyColors[characteristic][index] = entry;
             }
-
-            for (const auto& contributor : extraSongData->contributors)
-                contributors.emplace_back(contributor);
         }
-        else {
-            DEBUG("Failed to get extra song data for level {}", hash);
-        }
+        for (const auto& contributor : details->get().contributors)
+            contributors.emplace_back(contributor.name, contributor.role, contributor.iconPath);
     }
 }

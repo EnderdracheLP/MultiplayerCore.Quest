@@ -36,6 +36,9 @@ namespace MultiplayerCore::Beatmaps::Packets {
                 DEBUG("Found no requirements for level {}", packet->levelHash);
                 packet->requirements.emplace(beatmapKey.difficulty.value__, std::list<std::string>());
             }
+            auto colors = mpBeatmapLevel->difficultyColors.find(packet->characteristic);
+            if (colors != mpBeatmapLevel->difficultyColors.end())
+                packet->mapColors = colors->second;
             packet->contributors.clear();
             packet->contributors.reserve(mpBeatmapLevel->contributors.size());
             for (const auto& c : mpBeatmapLevel->contributors) packet->contributors.emplace_back(c);

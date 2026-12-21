@@ -41,7 +41,7 @@ namespace MultiplayerCore::UI {
         // A remote suggestion can also be installed locally. Keep SongCore's own preview.
         GlobalNamespace::BeatmapLevel* level = SongCore::API::Loading::GetLevelByHash(levelHash);
         if (!level) {
-            auto packet = _mpPlayersDataModel->FindLevelPacket(levelHash);
+            auto packet = _mpPlayersDataModel->FindLevelPacket(levelHash, beatmapKey.beatmapCharacteristic->serializedName);
             if (packet) {
                 level = _mpBeatmapLevelProvider->GetBeatmapFromPacket(packet);
             } else {

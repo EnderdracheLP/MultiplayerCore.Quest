@@ -86,7 +86,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::UI, MpRequirementsUI, System::
 
     private:
         void SetRequirementsFromLevel(GlobalNamespace::BeatmapLevel* level, GlobalNamespace::BeatmapKey& beatmapKey);
-        void SetRequirementsFromPacket(Beatmaps::Packets::MpBeatmapPacket* packet);
+        void SetRequirementsFromPacket(Beatmaps::Packets::MpBeatmapPacket* packet, int diff);
         void SetNoRequirementsFound();
 
         BSML::CustomCellInfo* GetCellInfo();

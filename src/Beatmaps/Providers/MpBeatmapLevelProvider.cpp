@@ -82,14 +82,35 @@ namespace MultiplayerCore::Beatmaps::Providers {
     }
 
     GlobalNamespace::BeatmapLevel* MpBeatmapLevelProvider::GetBeatmapFromPacket(Packets::MpBeatmapPacket* packet) {
-        // cache network levels
+        // Two packets for one hash may describe different characteristics.
+        StringW key = fmt::format("{}:{}", packet->levelHash, packet->characteristic);
         GlobalNamespace::BeatmapLevel* level = nullptr;
-        if (_hashToNetworkLevels->TryGetValue(packet->levelHash, byref(level))) {
+        if (_hashToNetworkLevels->TryGetValue(key, byref(level))) {
+            // A peer without full song data can send just its selected difficulty.
+            // Fill gaps on the shared preview without changing either player's packet.
+            auto cached = static_cast<NetworkBeatmapLevel*>(level);
+            auto& requirements = cached->requirements.at(packet->characteristic);
+            for (const auto& [difficulty, incoming] : packet->requirements) {
+                auto& known = requirements[difficulty];
+                if (known.empty()) known = incoming;
+            }
+            auto& colors = cached->difficultyColors.at(packet->characteristic);
+            for (const auto& [difficulty, incoming] : packet->mapColors) {
+                auto& known = colors[difficulty];
+                if (incoming.colorLeft) known.colorLeft = incoming.colorLeft;
+                if (incoming.colorRight) known.colorRight = incoming.colorRight;
+                if (incoming.envColorLeft) known.envColorLeft = incoming.envColorLeft;
+                if (incoming.envColorRight) known.envColorRight = incoming.envColorRight;
+                if (incoming.envColorLeftBoost) known.envColorLeftBoost = incoming.envColorLeftBoost;
+                if (incoming.envColorRightBoost) known.envColorRightBoost = incoming.envColorRightBoost;
+                if (incoming.obstacleColor) known.obstacleColor = incoming.obstacleColor;
+            }
             return level;
         }
 
         level = NetworkBeatmapLevel::New_ctor(packet);
-        _hashToNetworkLevels->Add(packet->levelHash, level);
+        _hashToNetworkLevels->Add(key, level);
+        _hashToNetworkLevels->set_Item(packet->levelHash, level); // Keep the song-only lookup available.
         return level;
     }
 

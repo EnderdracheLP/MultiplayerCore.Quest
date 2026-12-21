@@ -99,9 +99,9 @@ namespace MultiplayerCore::UI {
         }
 
         auto levelHash = HashFromLevelID(levelId);
-        auto packet = _playersDataModel->FindLevelPacket(levelHash);
+        auto packet = _playersDataModel->FindLevelPacket(levelHash, key.beatmapCharacteristic->serializedName);
         if (packet) { // we have a packet to set reqs from
-            SetRequirementsFromPacket(packet);
+            SetRequirementsFromPacket(packet, key.difficulty.value__);
             return;
         }
 
@@ -235,9 +235,8 @@ namespace MultiplayerCore::UI {
         UpdateDataCells();
     }
 
-    void MpRequirementsUI::SetRequirementsFromPacket(Beatmaps::Packets::MpBeatmapPacket* packet) {
+    void MpRequirementsUI::SetRequirementsFromPacket(Beatmaps::Packets::MpBeatmapPacket* packet, int diff) {
         ClearCells(_levelInfoCells);
-        auto diff = (uint8_t)packet->difficulty.value__;
         auto diffReqsItr = packet->requirements.find(diff);
 
         if (diffReqsItr != packet->requirements.end()) {
@@ -264,6 +263,7 @@ namespace MultiplayerCore::UI {
 
         auto colors = packet->mapColors.find(diff);
         if (colors != packet->mapColors.end()) {
+            _colorsUI->AcceptColors(colors->second);
             static ConstString CustomColorsText("<size=75%>Custom Colors Available");
             static ConstString CustomColorsSubText("Click here to preview & enable or disable it.");
 
