@@ -3,6 +3,7 @@
 #include "Beatmaps/Abstractions/MpBeatmapLevel.hpp"
 #include "Utils/EnumUtils.hpp"
 #include "Utilities.hpp"
+#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 
 #include "GlobalNamespace/LobbySetupViewController.hpp"
 #include "GlobalNamespace/ILobbyGameStateController.hpp"
@@ -125,7 +126,8 @@ namespace MultiplayerCore::UI {
     }
 
     void MpPerPlayerUI::Dispose() {
-        // Dispose
+        ++_difficultyRevision;
+        _difficultyReady = false;
         // Remove Event Listeners
         _lobbyViewController->remove_didActivateEvent(didActivateDelegate);
         _gameServerLobbyFlowCoordinator->_selectModifiersViewController->remove_didActivateEvent(modifierSelectionDidActivateDelegate);
@@ -324,13 +326,14 @@ namespace MultiplayerCore::UI {
             ERROR("LevelSelectionFlowCoordinator::State is null, returning...");
             return;
         }
-        _currentBeatmapKey = state->beatmapKey;
-        UpdateDifficultyListWithBeatmapKey(_currentBeatmapKey);
+        UpdateDifficultyListWithBeatmapKey(state->beatmapKey);
     }
 
     void MpPerPlayerUI::ClearLocalSelectedBeatmap() {
-        // ClearLocalSelectedBeatmap
-        if (segmentVert) {
+        ++_difficultyRevision;
+        _difficultyReady = false;
+        if (_allowedDifficulties) _allowedDifficulties->Clear();
+        if (segmentVert && !segmentVert->m_CachedPtr.IsNull()) {
             segmentVert->gameObject->SetActive(false);
         }
         _currentBeatmapKey = GlobalNamespace::BeatmapKey();
@@ -338,12 +341,11 @@ namespace MultiplayerCore::UI {
 
 
     void MpPerPlayerUI::UpdateDifficultyListWithBeatmapKey(GlobalNamespace::BeatmapKey beatmapKey) {
-        // UpdateDifficultyListWithBeatmapKey
+        // Stop accepting old clicks before publishing the new key.
+        ClearLocalSelectedBeatmap();
         _currentBeatmapKey = beatmapKey;
         if (!_currentBeatmapKey.IsValid()) {
             DEBUG("Selected BeatmapKey invalid, disabling difficulty selector");
-            if (segmentVert) segmentVert->gameObject->SetActive(false);
-            else ERROR("segmentVert is null, returning...");
             return;
         }
 
@@ -351,7 +353,8 @@ namespace MultiplayerCore::UI {
         if (!levelHash.empty() && _beatmapLevelProvider) {
             DEBUG("Level is custom, trying to get beatmap for hash {}", levelHash);
             std::shared_future fut = _beatmapLevelProvider->GetBeatmapAsync(levelHash);
-            BSML::MainThreadScheduler::AwaitFuture(fut, [fut, levelHash, this](){
+            BSML::MainThreadScheduler::AwaitFuture(fut, [fut, levelHash, this, owner = SafePtr<MpPerPlayerUI>(this), revision = _difficultyRevision](){
+                if (revision != _difficultyRevision || !_currentBeatmapKey.IsValid()) return;
                 auto levelOpt = il2cpp_utils::try_cast<MultiplayerCore::Beatmaps::Abstractions::MpBeatmapLevel>(fut.get());
                 if (!levelOpt.has_value()) {
                     ERROR("Failed to get level for hash {}", levelHash);
@@ -456,8 +459,10 @@ namespace MultiplayerCore::UI {
             _allowedDifficulties->Add(diff);
         }
 
-        // Updating UI has to be done on the main thread
-        BSML::MainThreadScheduler::Schedule([this](){
+        // Updating the control can itself trigger selection events.
+        BSML::MainThreadScheduler::Schedule([this, owner = SafePtr<MpPerPlayerUI>(this), revision = _difficultyRevision](){
+            if (revision != _difficultyRevision || !_currentBeatmapKey.IsValid()) return;
+            if (!segmentVert || segmentVert->m_CachedPtr.IsNull() || !difficultyControl || difficultyControl->m_CachedPtr.IsNull()) return;
             if (_allowedDifficulties->Count > 1) {
                 segmentVert->gameObject->SetActive(true);
                 difficultyControl->SetTexts(_allowedDifficulties->i___System__Collections__Generic__IReadOnlyList_1_T_(), nullptr);
@@ -465,6 +470,7 @@ namespace MultiplayerCore::UI {
                 if (index >= 0) {
                     difficultyControl->SelectCellWithNumber(index);
                 }
+                if (revision == _difficultyRevision) _difficultyReady = true;
             } else {
                 DEBUG("Less than 2 Difficulties available disabling selector");
                 segmentVert->gameObject->SetActive(false);
@@ -474,7 +480,9 @@ namespace MultiplayerCore::UI {
 
     void MpPerPlayerUI::SetSelectedDifficulty(HMUI::SegmentedControl* control, int index)
     {
-        // SetSelectedDifficulty
+        if (!_difficultyReady || !_currentBeatmapKey.IsValid() || !_allowedDifficulties ||
+            index < 0 || index >= _allowedDifficulties->Count || !_gameServerLobbyFlowCoordinator ||
+            !_gameServerLobbyFlowCoordinator->_lobbyPlayersDataModel) return;
         auto diffName = _allowedDifficulties->get_Item(index);
         auto diff = Utils::EnumUtils::GetEnumValue<GlobalNamespace::BeatmapDifficulty>(diffName->Replace("Expert+", "ExpertPlus"));
         if (diff.value__ == -1) {
