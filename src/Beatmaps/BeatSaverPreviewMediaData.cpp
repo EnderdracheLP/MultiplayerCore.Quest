@@ -7,6 +7,7 @@
 #include "UnityEngine/Networking/UnityWebRequest.hpp"
 #include "UnityEngine/Networking/UnityWebRequestAsyncOperation.hpp"
 #include "UnityEngine/Networking/DownloadHandlerAudioClip.hpp"
+#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 #include "UnityEngine/AudioType.hpp"
 #include "bsml/shared/Helpers/utilities.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
@@ -88,8 +89,13 @@ namespace MultiplayerCore::Beatmaps {
 
                     std::atomic<bool> done = false;
                     std::atomic<UnityEngine::AudioClip*> result = nullptr;
-                    BSML::MainThreadScheduler::Schedule([webRequest, &result, &done](){
-                        result = UnityEngine::Networking::DownloadHandlerAudioClip::GetContent(webRequest);
+                    // The scheduler stores native callbacks, which do not keep managed requests alive.
+                    BSML::MainThreadScheduler::Schedule([request = SafePtr<UnityEngine::Networking::UnityWebRequest>(webRequest), &result, &done]() {
+                        try {
+                            result = UnityEngine::Networking::DownloadHandlerAudioClip::GetContent(request.ptr());
+                        } catch (...) {
+                            ERROR("Exception while loading preview audio");
+                        }
                         done = true;
                     });
                     while (!done) std::this_thread::sleep_for(std::chrono::milliseconds(100));
