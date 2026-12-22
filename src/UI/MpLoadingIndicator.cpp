@@ -1,8 +1,9 @@
+#include "Networking/MultiplayerTypes.hpp"
 #include "UI/MpLoadingIndicator.hpp"
 #include "logging.hpp"
 #include "assets.hpp"
 
-#include "bsml/shared/BSML.hpp"
+#include "bsml/BSML.hpp"
 
 #include "System/Collections/Generic/Dictionary_2.hpp"
 #include "System/Collections/Generic/IReadOnlyDictionary_2.hpp"
@@ -27,7 +28,7 @@ int ILobbyPlayersDataModel_Count(GlobalNamespace::ILobbyPlayersDataModel* model)
 
 namespace MultiplayerCore::UI {
     void MpLoadingIndicator::ctor(
-        GlobalNamespace::IMultiplayerSessionManager* sessionManager,
+        GlobalNamespace::IBeatSaberMultiplayerSessionManager* sessionManager,
         GlobalNamespace::ILobbyGameStateController* gameStateController,
         GlobalNamespace::ILobbyPlayersDataModel* playersDataModel,
         GlobalNamespace::NetworkPlayerEntitlementChecker* entitlementChecker,
@@ -36,21 +37,23 @@ namespace MultiplayerCore::UI {
     ) {
         INVOKE_CTOR();
 
-        _sessionManager = sessionManager;
+        _sessionManager = MultiplayerCore::Session(sessionManager);
         _gameStateController = gameStateController;
         _playersDataModel = playersDataModel;
-        _entitlementChecker = il2cpp_utils::try_cast<Objects::MpEntitlementChecker>(entitlementChecker).value_or(nullptr);
+        _entitlementChecker = i2c::try_cast<Objects::MpEntitlementChecker*>(entitlementChecker);
         _levelLoader = levelLoader;
         _screenController = screenController;
     }
 
     void MpLoadingIndicator::Dispose() {
+        if (_entitlementChecker) _entitlementChecker->UnbindLobby(_levelLoader);
         _levelLoader->progressUpdated -= {&MpLoadingIndicator::Report, this};
     }
 
     void MpLoadingIndicator::Initialize() {
+        if (_entitlementChecker) _entitlementChecker->BindLobby(_gameStateController, _levelLoader);
         BSML::parse_and_construct(Assets::LoadingIndicator_bsml, _screenController->get_transform(), this);
-        auto existingLoadingControl = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::LoadingControl*>()->First()->gameObject;
+        auto existingLoadingControl = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::LoadingControl*>().front()->gameObject;
         auto go = UnityEngine::Object::Instantiate(existingLoadingControl, vert->get_transform());
         _loadingControl = go->GetComponent<GlobalNamespace::LoadingControl*>();
         _loadingControl->Hide();

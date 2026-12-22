@@ -5,7 +5,7 @@
 #include "./_config.h"
 #include <string>
 #include "GlobalNamespace/DnsEndPoint.hpp"
-#include "beatsaber-hook/shared/config/rapidjson-utils.hpp"
+#include "beatsaber-hook/rapidjson.hpp"
 
 namespace MultiplayerCore {
     struct MPCORE_EXPORT ServerConfig {
@@ -35,5 +35,6 @@ namespace MultiplayerCore {
         int multiplayerPort;
         bool forceGameLift = true; // Deprecated
         bool disableSSL;
+        bool localTest = false;
     };
 }

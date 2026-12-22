@@ -34,6 +34,7 @@ namespace MultiplayerCore {
         ADD_MEMBER(multiplayerPort);
         ADD_MEMBER(forceGameLift);
         ADD_MEMBER(disableSSL);
+        ADD_MEMBER(localTest);
 
         return value;
     }
@@ -51,6 +52,8 @@ namespace MultiplayerCore {
         GET_T(multiplayerPort, Int, false);
         GET_T(forceGameLift, Bool, true);
         GET_T(disableSSL, Bool, true);
+        localTest = false;
+        GET_T(localTest, Bool, false);
 
         return !missedAnyImportantFields;
     }

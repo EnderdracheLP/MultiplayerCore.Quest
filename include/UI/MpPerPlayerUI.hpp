@@ -1,7 +1,7 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
-#include "lapiz/shared/macros.hpp"
+#include "custom-types/macros.hpp"
+#include "lapiz/macros.hpp"
 
 #include "GlobalNamespace/GameServerLobbyFlowCoordinator.hpp"
 #include "GlobalNamespace/BeatmapLevelsModel.hpp"
@@ -17,7 +17,7 @@
 
 #include "HMUI/TextSegmentedControl.hpp"
 
-#include "bsml/shared/BSML/Components/Settings/ToggleSetting.hpp"
+#include "bsml/BSML/Components/Settings/ToggleSetting.hpp"
 
 #include "Beatmaps/Providers/MpBeatmapLevelProvider.hpp"
 #include "Objects/MpPlayersDataModel.hpp"
@@ -32,7 +32,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::UI, MpPerPlayerUI, System::Obj
     DECLARE_INSTANCE_FIELD(GlobalNamespace::LobbySetupViewController*, _lobbyViewController);
     DECLARE_INSTANCE_FIELD(GlobalNamespace::ILobbyGameStateController*, _gameStateController);
     DECLARE_INSTANCE_FIELD(GlobalNamespace::BeatmapLevelsModel*, _beatmapLevelsModel);
-    DECLARE_INSTANCE_FIELD(GlobalNamespace::MultiplayerSessionManager*, _multiplayerSessionManager);
+    DECLARE_INSTANCE_FIELD(GlobalNamespace::BeatSaberMultiplayerSessionManager*, _multiplayerSessionManager);
     DECLARE_INSTANCE_FIELD(MultiplayerCore::Beatmaps::Providers::MpBeatmapLevelProvider*, _beatmapLevelProvider);
     DECLARE_INSTANCE_FIELD(MultiplayerCore::Objects::MpPlayersDataModel*, _playersDataModel);
     DECLARE_INSTANCE_FIELD(MultiplayerCore::Networking::MpPacketSerializer*, _packetSerializer);
@@ -40,8 +40,6 @@ DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::UI, MpPerPlayerUI, System::Obj
 
     // Values
     DECLARE_INSTANCE_FIELD(GlobalNamespace::BeatmapKey, _currentBeatmapKey);
-    DECLARE_INSTANCE_FIELD(uint32_t, _difficultyRevision);
-    DECLARE_INSTANCE_FIELD(bool, _difficultyReady);
     DECLARE_INSTANCE_FIELD(ListW<StringW>, _allowedDifficulties);
 
     DECLARE_OVERRIDE_METHOD_MATCH(void, Initialize, &::Zenject::IInitializable::Initialize);
@@ -55,8 +53,8 @@ DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::UI, MpPerPlayerUI, System::Obj
     DECLARE_INSTANCE_METHOD(void, UpdateDifficultyListWithBeatmapKey, GlobalNamespace::BeatmapKey beatmapKey);
     DECLARE_INSTANCE_METHOD(void, UpdateDifficultyList, ListW<StringW> difficulties);
     DECLARE_INSTANCE_METHOD(void, ClearLocalSelectedBeatmap);
-    DECLARE_INSTANCE_METHOD(void, HandleMpPerPlayerPacket, MultiplayerCore::Players::Packets::MpPerPlayerPacket* packet, GlobalNamespace::IConnectedPlayer* player);
-    DECLARE_INSTANCE_METHOD(void, HandleGetMpPerPlayerPacket, MultiplayerCore::Players::Packets::GetMpPerPlayerPacket* packet, GlobalNamespace::IConnectedPlayer* player);
+    DECLARE_INSTANCE_METHOD(void, HandleMpPerPlayerPacket, MultiplayerCore::Players::Packets::MpPerPlayerPacket* packet, GlobalNamespace::IBeatSaberConnectedPlayer* player);
+    DECLARE_INSTANCE_METHOD(void, HandleGetMpPerPlayerPacket, MultiplayerCore::Players::Packets::GetMpPerPlayerPacket* packet, GlobalNamespace::IBeatSaberConnectedPlayer* player);
     DECLARE_INSTANCE_METHOD(void, UpdateButtonsEnabled);
 
     DECLARE_INSTANCE_METHOD(void, SetSelectedDifficulty, HMUI::SegmentedControl* control, int index);
@@ -68,7 +66,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::UI, MpPerPlayerUI, System::Obj
     DECLARE_CTOR(ctor,
             GlobalNamespace::GameServerLobbyFlowCoordinator* gameServerLobbyFlowCoordinator,
             GlobalNamespace::BeatmapLevelsModel* beatmapLevelsModel,
-            GlobalNamespace::IMultiplayerSessionManager* sessionManager,
+            GlobalNamespace::IBeatSaberMultiplayerSessionManager* sessionManager,
             MultiplayerCore::Beatmaps::Providers::MpBeatmapLevelProvider* beatmapLevelProvider,
             MultiplayerCore::Objects::MpPlayersDataModel* playersDataModel,
             MultiplayerCore::Networking::MpPacketSerializer* packetSerializer,
@@ -93,4 +91,8 @@ DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::UI, MpPerPlayerUI, System::Obj
     DECLARE_INSTANCE_FIELD(System::Action_1<GlobalNamespace::BeatmapKey>*, updateDifficultyListDelegate);
     DECLARE_INSTANCE_FIELD(System::Action*, clearLocalSelectedBeatmapDelegate);
     DECLARE_INSTANCE_FIELD(System::Action*, updateButtonsEnabledDelegate);
+
+    // A chart change invalidates both pending metadata and queued UI updates.
+    DECLARE_INSTANCE_FIELD(uint32_t, _difficultyRevision);
+    DECLARE_INSTANCE_FIELD(bool, _difficultyReady);
 };

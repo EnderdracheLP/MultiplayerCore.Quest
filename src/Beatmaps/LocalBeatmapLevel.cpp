@@ -10,7 +10,7 @@ namespace MultiplayerCore::Beatmaps {
 
     void LocalBeatmapLevel::ctor_2(StringW hash, GlobalNamespace::BeatmapLevel* localLevel) {
         INVOKE_CTOR();
-        INVOKE_BASE_CTOR(classof(Abstractions::MpBeatmapLevel*));
+        INVOKE_BASE_CTOR(i2c::class_of<Abstractions::MpBeatmapLevel*>());
 
         // invoke beatmaplevel ctor
         _ctor(
@@ -30,20 +30,21 @@ namespace MultiplayerCore::Beatmaps {
             localLevel->songDuration,
             localLevel->contentRating,
             localLevel->previewMediaData,
-            localLevel->____beatmapBasicDatas // Use private field to avoid conversion problems
+            localLevel->_gameplayTypeBeatmapBasicDatas // Use private field to avoid conversion problems
         );
 
         _localLevel = localLevel;
         set_levelHash(static_cast<std::string>(hash));
 
-        auto custom = il2cpp_utils::try_cast<SongCore::SongLoader::CustomBeatmapLevel>(localLevel).value_or(nullptr);
+        auto custom = i2c::try_cast<SongCore::SongLoader::CustomBeatmapLevel*>(localLevel);
         if (!custom) return;
         auto info = custom->get_CustomSaveDataInfo();
         if (!info) return;
         auto details = info->get().TryGetBasicLevelDetails();
         if (!details) return;
 
-        // ExtraSongData fills absent color channels with white. Preserve optional channels on the wire.
+        // Keep the optional color channels from SongCore. ExtraSongData fills
+        // missing channels with white, which would advertise nonexistent colors.
         for (const auto& [characteristic, charts] : details->get().characteristicNameToBeatmapDetailsSet) {
             for (const auto& [difficulty, chart] : charts.difficultyToDifficultyBeatmapDetails) {
                 auto index = static_cast<uint32_t>(difficulty);
