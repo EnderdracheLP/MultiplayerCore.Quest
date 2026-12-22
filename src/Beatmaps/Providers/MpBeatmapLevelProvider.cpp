@@ -99,6 +99,25 @@ namespace MultiplayerCore::Beatmaps::Providers {
         StringW key = fmt::format("{}:{}", packet->levelHash, packet->characteristic);
         GlobalNamespace::BeatmapLevel* level = nullptr;
         if (_hashToNetworkLevels->TryGetValue(key, by_ref(level))) {
+            // A peer without full song data can send just its selected difficulty.
+            // Fill gaps on the shared preview without changing either player's packet.
+            auto cached = static_cast<NetworkBeatmapLevel*>(level);
+            auto& requirements = cached->requirements.at(packet->characteristic);
+            for (const auto& [difficulty, incoming] : packet->requirements) {
+                auto& known = requirements[difficulty];
+                if (known.empty()) known = incoming;
+            }
+            auto& colors = cached->difficultyColors.at(packet->characteristic);
+            for (const auto& [difficulty, incoming] : packet->mapColors) {
+                auto& known = colors[difficulty];
+                if (incoming.colorLeft) known.colorLeft = incoming.colorLeft;
+                if (incoming.colorRight) known.colorRight = incoming.colorRight;
+                if (incoming.envColorLeft) known.envColorLeft = incoming.envColorLeft;
+                if (incoming.envColorRight) known.envColorRight = incoming.envColorRight;
+                if (incoming.envColorLeftBoost) known.envColorLeftBoost = incoming.envColorLeftBoost;
+                if (incoming.envColorRightBoost) known.envColorRightBoost = incoming.envColorRightBoost;
+                if (incoming.obstacleColor) known.obstacleColor = incoming.obstacleColor;
+            }
             return level;
         }
 

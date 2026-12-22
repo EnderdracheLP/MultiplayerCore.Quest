@@ -1,3 +1,6 @@
+#include "beatsaber-hook/safeptr.hpp"
+#include "GlobalNamespace/EnvironmentsListModel.hpp"
+#include "GlobalNamespace/BeatmapCharacteristicExtensions.hpp"
 #include "hooking.hpp"
 #include "logging.hpp"
 
@@ -31,6 +34,17 @@ using namespace MultiplayerCore;
 static Objects::MpPlayersDataModel* _mpPlayersDataModel = nullptr;
 static Beatmaps::Providers::MpBeatmapLevelProvider* _mpLevelProvider = nullptr;
 
+static std::shared_future<GlobalNamespace::BeatmapLevel*> GetLevelForChart(const std::string& hash, GlobalNamespace::BeatmapKey key) {
+    if (_mpPlayersDataModel && key.IsValid()) {
+        auto packet = _mpPlayersDataModel->FindLevelPacket(hash, GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(key.characteristic));
+        if (packet) {
+            auto level = _mpLevelProvider->GetBeatmapFromPacket(packet);
+            if (level) return finished_future(level);
+        }
+    }
+    return _mpLevelProvider->GetBeatmapAsync(hash);
+}
+
 MAKE_AUTO_HOOK_ORIG_MATCH(LobbyGameStateController_StartMultiplayerLevel, &::GlobalNamespace::LobbyGameStateController::StartMultiplayerLevel, void, GlobalNamespace::LobbyGameStateController* self, GlobalNamespace::ILevelGameplaySetupData* gameplaySetupData, GlobalNamespace::IBeatmapLevelData* beatmapLevelData, System::Action* beforeSceneSwitchCallback) {
     INFO("LobbyGameStateController_StartMultiplayerLevel");
     _mpPlayersDataModel = i2c::try_cast<Objects::MpPlayersDataModel*>(self->_lobbyPlayersDataModel);
@@ -43,12 +57,7 @@ MAKE_AUTO_HOOK_ORIG_MATCH(LobbyGameStateController_StartMultiplayerLevel, &::Glo
 
     if (gameplaySetupData && !beatmapLevelData && _mpLevelProvider && !hash.empty()) {
         WARNING("No beatmapLevelData, attempting to go into spectator with our level type");
-        auto packet = _mpPlayersDataModel->FindLevelPacket(hash);
-        GlobalNamespace::BeatmapLevel* packetLevel = nullptr;
-        if (packet) {
-            packetLevel = _mpLevelProvider->GetBeatmapFromPacket(packet);
-        }
-        std::shared_future beatmapLevelFut = packetLevel ? finished_future(packetLevel) : _mpLevelProvider->GetBeatmapAsync(hash);
+        auto beatmapLevelFut = GetLevelForChart(hash, key);
         self->countdownStarted = false;
         self->StopListeningToGameStart(); // Ensure we stop listening for the start event while we run our start task
 
@@ -66,7 +75,7 @@ MAKE_AUTO_HOOK_ORIG_MATCH(LobbyGameStateController_StartMultiplayerLevel, &::Glo
             auto gameModeText = GlobalNamespace::GameMode::Multiplayer;
             self->_menuTransitionsHelper->StartMultiplayerLevel(gameModeText, by_ref(key), beatmapLevel, beatmapLevelData,
                 self->_playerDataModel->playerData->colorSchemesSettings->GetOverrideColorScheme(), gameplaySetupData->gameplayModifiers,
-                self->_playerDataModel->playerData->playerSpecificSettings, nullptr, nullptr, BGLib::Polyglot::Localization::Get("BUTTON_MENU"),
+                self->_playerDataModel->playerData->playerSpecificSettings, self->_environmentsListModel, nullptr, BGLib::Polyglot::Localization::Get("BUTTON_MENU"),
                 false,
                 beforeSceneSwitchCallback,
                 custom_types::MakeDelegate<System::Action_2<GlobalNamespace::MultiplayerLevelScenesTransitionSetupData*, GlobalNamespace::MultiplayerResultsData*>*>(
@@ -89,19 +98,16 @@ MAKE_AUTO_HOOK_ORIG_MATCH(LobbyGameStateController_StartMultiplayerLevel, &::Glo
     LobbyGameStateController_StartMultiplayerLevel(self, gameplaySetupData, beatmapLevelData, beforeSceneSwitchCallback);
 }
 
-MAKE_HOOK_MATCH(MultiplayerResultsViewController_Init, &::GlobalNamespace::MultiplayerResultsViewController::Init, void, GlobalNamespace::MultiplayerResultsViewController* self, GlobalNamespace::MultiplayerResultsData* multiplayerResultsData, GlobalNamespace::BeatmapKey beatmapKey,  bool showBackToLobbyButton, bool showBackToMenuButton) {
+MAKE_AUTO_HOOK_MATCH(MultiplayerResultsViewController_Init, &::GlobalNamespace::MultiplayerResultsViewController::Init, void, GlobalNamespace::MultiplayerResultsViewController* self, GlobalNamespace::MultiplayerResultsData* multiplayerResultsData, GlobalNamespace::BeatmapKey beatmapKey,  bool showBackToLobbyButton, bool showBackToMenuButton) {
     INFO("MultiplayerResultsViewController_Init");
     MultiplayerResultsViewController_Init(self, multiplayerResultsData, beatmapKey, showBackToLobbyButton, showBackToMenuButton);
     auto hash = HashFromLevelID(beatmapKey.levelId);
     if (_mpLevelProvider && !hash.empty() && !SongCore::API::Loading::GetLevelByHash(hash)) {
-        auto packet = _mpPlayersDataModel->FindLevelPacket(hash);
-        GlobalNamespace::BeatmapLevel* packetLevel = nullptr;
-        if (packet) {
-            packetLevel = _mpLevelProvider->GetBeatmapFromPacket(packet);
-        }
-        std::shared_future beatmapLevelFut = packetLevel ? finished_future(packetLevel) : _mpLevelProvider->GetBeatmapAsync(hash);
+        auto beatmapLevelFut = GetLevelForChart(hash, beatmapKey);
         self->_levelBar->hide = true;
-        BSML::MainThreadScheduler::AwaitFuture(beatmapLevelFut, [beatmapLevelFut, self, hash, beatmapKey]() mutable -> void {
+        BSML::MainThreadScheduler::AwaitFuture(beatmapLevelFut, [beatmapLevelFut, owner = safe_ptr<GlobalNamespace::MultiplayerResultsViewController*>(self), hash, beatmapKey]() mutable -> void {
+            auto self = owner.ptr();
+            if (!self || self->m_CachedPtr.IsNull() || !self->_levelBar) return;
             GlobalNamespace::BeatmapLevel* beatmapLevel = beatmapLevelFut.get();
             if (!beatmapLevel) {
                 beatmapLevel = Beatmaps::NoInfoBeatmapLevel::New_ctor(hash);

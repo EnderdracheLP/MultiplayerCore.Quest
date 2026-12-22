@@ -1,3 +1,4 @@
+#include "GlobalNamespace/BeatmapCharacteristicExtensions.hpp"
 #include "UI/CustomEditableBeatmapSelectionView.hpp"
 #include "Beatmaps/Packets/MpBeatmapPacket.hpp"
 #include "Beatmaps/Providers/MpBeatmapLevelProvider.hpp"
@@ -42,7 +43,7 @@ namespace MultiplayerCore::UI {
         // installed level and its SongCore preview, even if a packet arrived.
         GlobalNamespace::BeatmapLevel* level = SongCore::API::Loading::GetLevelByHash(levelHash);
         if (!level) {
-            auto packet = _mpPlayersDataModel->FindLevelPacket(levelHash);
+            auto packet = _mpPlayersDataModel->FindLevelPacket(levelHash, GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(beatmapKey.characteristic));
             if (packet) {
                 level = _mpBeatmapLevelProvider->GetBeatmapFromPacket(packet);
             } else {
