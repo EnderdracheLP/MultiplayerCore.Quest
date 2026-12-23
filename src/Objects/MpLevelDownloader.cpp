@@ -68,19 +68,15 @@ namespace MultiplayerCore::Objects {
                 ERROR("Could not find version for hash {}", hash);
                 return false;
             }
-            std::optional<std::string> downloadPath;
             DEBUG("Starting download of beatmap: {}", hash);
-            v->DownloadBeatmapAsync(*bmRes.responseData, [&downloadPath](const std::optional<std::filesystem::path>& path){
-                downloadPath = path.has_value() ? path->string() : std::string();
-            }, progress);
-
-            while(!downloadPath.has_value()) std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            if (downloadPath.value().empty()) {
+            // This method already runs on a worker. Keep completion on that worker too.
+            auto downloadPath = v->DownloadBeatmap(*bmRes.responseData, progress);
+            if (!downloadPath || downloadPath->empty()) {
                 WARNING("Download failed for {}", bmRes.responseData->GetId());
                 return false;
             }
 
-            DEBUG("Download finished succesfully to '{}', refreshing songs now", downloadPath.value());
+            DEBUG("Download finished successfully to '{}', refreshing songs now", downloadPath->string());
             SongCore::API::Loading::RefreshSongs(false).wait();
 
             auto level = SongCore::API::Loading::GetLevelByHash(hash);
