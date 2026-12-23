@@ -6,6 +6,7 @@
 #include "Beatmaps/NoInfoBeatmapLevel.hpp"
 using namespace MultiplayerCore;
 
+#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "custom-types/shared/delegate.hpp"
 
@@ -97,20 +98,24 @@ MAKE_AUTO_HOOK_ORIG_MATCH(LobbyGameStateController_StartMultiplayerLevel, &::Glo
     LobbyGameStateController_StartMultiplayerLevel(self, gameplaySetupData, beatmapLevelData, beforeSceneSwitchCallback);
 }
 
-MAKE_HOOK_MATCH(MultiplayerResultsViewController_Init, &::GlobalNamespace::MultiplayerResultsViewController::Init, void, GlobalNamespace::MultiplayerResultsViewController* self, GlobalNamespace::MultiplayerResultsData* multiplayerResultsData, GlobalNamespace::BeatmapKey beatmapKey,  bool showBackToLobbyButton, bool showBackToMenuButton) {
+MAKE_AUTO_HOOK_MATCH(MultiplayerResultsViewController_Init, &::GlobalNamespace::MultiplayerResultsViewController::Init, void, GlobalNamespace::MultiplayerResultsViewController* self, GlobalNamespace::MultiplayerResultsData* multiplayerResultsData, GlobalNamespace::BeatmapKey beatmapKey,  bool showBackToLobbyButton, bool showBackToMenuButton) {
     INFO("MultiplayerResultsViewController_Init");
     MultiplayerResultsViewController_Init(self, multiplayerResultsData, beatmapKey, showBackToLobbyButton, showBackToMenuButton);
+    if (!_mpPlayersDataModel || !beatmapKey.IsValid() || !self->_levelBar) return;
     auto hash = HashFromLevelID(beatmapKey.levelId);
     if (_mpLevelProvider && !hash.empty() && !SongCore::API::Loading::GetLevelByHash(hash)) {
         auto beatmapLevelFut = GetLevelForChart(hash, beatmapKey.beatmapCharacteristic);
         self->_levelBar->hide = true;
-        BSML::MainThreadScheduler::AwaitFuture(beatmapLevelFut, [beatmapLevelFut, self, hash, beatmapKey]() mutable -> void {
+        SafePtrUnity<GlobalNamespace::LevelBar> bar(self->_levelBar);
+        SafePtrUnity<GlobalNamespace::BeatmapCharacteristicSO> characteristic(beatmapKey.beatmapCharacteristic);
+        BSML::MainThreadScheduler::AwaitFuture(beatmapLevelFut, [beatmapLevelFut, bar, hash, characteristic, difficulty = beatmapKey.difficulty]() mutable -> void {
+            if (!bar || !characteristic) return;
             GlobalNamespace::BeatmapLevel* beatmapLevel = beatmapLevelFut.get();
             if (!beatmapLevel) {
                 beatmapLevel = Beatmaps::NoInfoBeatmapLevel::New_ctor(hash);
             }
-            self->_levelBar->Setup(beatmapLevel, beatmapKey.difficulty, beatmapKey.beatmapCharacteristic);
-            self->_levelBar->hide = false;
+            bar->Setup(beatmapLevel, difficulty, characteristic.ptr());
+            bar->hide = false;
         });
     }
 }
