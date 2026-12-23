@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "hooking.hpp"
 #include "logging.hpp"
 
@@ -78,10 +79,10 @@ static ListW<GlobalNamespace::IConnectedPlayer*> GetActivePlayersAttacher(ListW<
         if (!p->get_isMe()) notMePlayers.emplace_back(p);
 
     // skip(iteration * 4).take(4)
-    auto start = std::next(notMePlayers.begin(), iteration * 4);
-    auto end = std::next(start, 4);
+    auto start = notMePlayers.begin() + std::min<std::size_t>(notMePlayers.size(), iteration * 4);
+    auto end = start + std::min<std::ptrdiff_t>(4, notMePlayers.end() - start);
 
-    for (auto itr = start; itr < end && itr < notMePlayers.end(); itr++) {
+    for (auto itr = start; itr < end; itr++) {
         activePlayers->Add(*itr);
     }
 
