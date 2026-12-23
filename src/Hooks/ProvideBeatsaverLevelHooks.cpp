@@ -2,6 +2,9 @@
 #include "hooking.hpp"
 #include "tasks.hpp"
 #include "Utilities.hpp"
+#include "System/Threading/CancellationTokenSource.hpp"
+#include <algorithm>
+#include <cctype>
 
 #include "beatsaverplusplus/shared/BeatSaver.hpp"
 #include "songcore/shared/SongCore.hpp"
@@ -24,32 +27,34 @@ MAKE_AUTO_HOOK_MATCH(BeatmapLevelsModel_CheckBeatmapLevelDataExistsAsync, &Globa
         // check if locally available, if so return orig
         if (SongCore::API::Loading::GetLevelByHash(levelHash)) return t;
 
-        // custom level, not locally available, get on beatsaver
-        return MultiplayerCore::StartTask<bool>([=](){
-            using namespace std::chrono_literals;
-            while (!(t->IsCompleted || t->IsCanceled)) std::this_thread::sleep_for(50ms);
-            // if orig says it's available, cool beans
-            if (t->Result) return true;
+        SafePtr<MultiplayerCore::Task<bool>> original(t);
+        SafePtr<System::Threading::CancellationTokenSource> source(cancelToken._source);
+        return MultiplayerCore::StartTask<bool>([original, source, levelHash](System::Threading::CancellationToken token) {
+            try {
+                using namespace std::chrono_literals;
+                while (!original->IsCompleted && !token.IsCancellationRequested)
+                    std::this_thread::sleep_for(50ms);
+                if (token.IsCancellationRequested || original->IsCanceled || original->IsFaulted) return false;
+                if (original->Result) return true;
 
-            // check if map is on beatsaver
-            auto beatmapRes = BeatSaver::API::GetBeatmapByHash(levelHash);
-            if (beatmapRes.DataParsedSuccessful()) {
-                for (auto& v : beatmapRes.responseData->GetVersions()) {
-                    if (v.GetHash() == levelHash) {
-                        bool downloaded = false;
-                        v.DownloadBeatmapAsync(*beatmapRes.responseData, [&downloaded](bool v){
-                            downloaded = true;
-                        });
-                        while (!downloaded) std::this_thread::sleep_for(50ms);
+                auto beatmapRes = BeatSaver::API::GetBeatmapByHash(levelHash);
+                if (!beatmapRes.DataParsedSuccessful() || token.IsCancellationRequested) return false;
 
-                        SongCore::API::Loading::RefreshSongs().wait();
+                for (auto const& version : beatmapRes.responseData->GetVersions()) {
+                    if (!std::ranges::equal(version.GetHash(), levelHash, [](unsigned char a, unsigned char b) {
+                        return std::tolower(a) == std::tolower(b);
+                    })) continue;
 
-                        auto level = SongCore::API::Loading::GetLevelByHash(levelHash);
-                        if (level) return true;
-                        break;
-                    }
+                    // The two-argument async overload reports progress. Only the returned path confirms completion.
+                    auto path = version.DownloadBeatmap(*beatmapRes.responseData, nullptr);
+                    if (!path || path->empty() || token.IsCancellationRequested) return false;
+                    SongCore::API::Loading::RefreshSongs().wait();
+                    return !token.IsCancellationRequested && SongCore::API::Loading::GetLevelByHash(levelHash) != nullptr;
                 }
+                return false;
+            } catch (std::exception const& e) {
+                ERROR("Could not check or download beatmap {}: {}", levelHash, e.what());
+                return false;
             }
-            return false;
-        });
+        }, std::move(cancelToken));
 }
