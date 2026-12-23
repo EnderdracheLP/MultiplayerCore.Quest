@@ -36,7 +36,7 @@ namespace MultiplayerCore::Objects {
 
         DEBUG("Starting download: {}", levelId);
         SafePtr<MpLevelDownloader> owner(this);
-        auto task = il2cpp_utils::il2cpp_async(std::launch::async, [owner, levelId, progress = std::move(progress)]() mutable {
+        auto task = il2cpp_utils::il2cpp_async(std::launch::async, [owner = std::move(owner), levelId, progress = std::move(progress)]() mutable {
             // Release managed references when the work ends, even if the future is cached.
             auto liveOwner = std::move(owner);
             return liveOwner->TryDownloadLevelInternal(levelId, std::move(progress));
