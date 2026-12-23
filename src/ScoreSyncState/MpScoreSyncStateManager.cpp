@@ -1,3 +1,5 @@
+#include "GlobalNamespace/LocalMultiplayerSyncState_3.hpp"
+#include "GlobalNamespace/LocalStateBuffer_3.hpp"
 #include "ScoreSyncState/MpScoreSyncStateManager.hpp"
 
 DEFINE_TYPE(MultiplayerCore::ScoreSyncState, MpScoreSyncStateManager);
@@ -25,15 +27,18 @@ namespace MultiplayerCore::ScoreSyncState {
     }
 
     void MpScoreSyncStateManager::HandleScoreSyncUpdateReceived(MpScoreSyncStatePacket* data, GlobalNamespace::IConnectedPlayer* player) {
-        if (player->get_isConnectionOwner()) {
-            DEBUG("Updating score sync frequency to following values: delta: {}ms, full: {}ms", data->deltaUpdateFrequencyMs, data->fullStateUpdateFrequencyMs);
-            bool shouldForceUpdate = deltaUpdateFrequencyMs != data->deltaUpdateFrequencyMs || fullStateUpdateFrequencyMs != data->fullStateUpdateFrequencyMs;
-            deltaUpdateFrequencyMs = data->deltaUpdateFrequencyMs;
-            fullStateUpdateFrequencyMs= data->fullStateUpdateFrequencyMs;
-            if (shouldForceUpdate) {
-                DEBUG("Forcing new state buffer update");
-                _localState = nullptr;
-            }
+        if (!player || !player->get_isConnectionOwner() || !data) return;
+        const auto delta = data->deltaUpdateFrequencyMs;
+        const auto full = data->fullStateUpdateFrequencyMs;
+        if (delta <= 0 || full <= 0) return;
+
+        // Keep the next buffer's defaults and the current send cadence in sync.
+        // Recreating the state would reset IDs, delta history and the current sample.
+        deltaUpdateFrequencyMs = delta;
+        fullStateUpdateFrequencyMs = full;
+        if (auto buffer = _localState ? _localState->_stateBuffer : nullptr) {
+            buffer->_deltaUpdateFrequency = delta;
+            buffer->_fullStateUpdateFrequency = full;
         }
     }
 
