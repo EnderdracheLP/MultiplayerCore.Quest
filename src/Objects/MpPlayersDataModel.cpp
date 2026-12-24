@@ -1,4 +1,6 @@
 #include "Objects/MpPlayersDataModel.hpp"
+#include <algorithm>
+#include <cctype>
 #include "Beatmaps/Packets/MpBeatmapPacket.hpp"
 #include "Beatmaps/NetworkBeatmapLevel.hpp"
 #include "logging.hpp"
@@ -133,6 +135,25 @@ namespace MultiplayerCore::Objects {
         Beatmaps::Packets::MpBeatmapPacket* value = nullptr;
         _lastPlayerBeatmapPackets->TryGetValue(playerId, byref(value));
         return value;
+    }
+
+    void MpPlayersDataModel::AddChartRequirements(std::string_view hash, std::string_view style, uint32_t difficulty,
+                                                 std::vector<std::string>& requirements) {
+        // A client without the map may have forwarded only a partial preview.
+        auto packets = _lastPlayerBeatmapPackets->GetEnumerator();
+        while (packets.MoveNext()) {
+            auto [user, packet] = packets.Current;
+            if (!_playersData->ContainsKey(user) || !packet || std::string(packet->characteristic) != style) continue;
+            if (!std::ranges::equal(std::string(packet->levelHash), hash, [](unsigned char a, unsigned char b) {
+                return std::tolower(a) == std::tolower(b);
+            })) continue;
+            auto it = packet->requirements.find(difficulty);
+            if (it == packet->requirements.end()) continue;
+            for (const auto& name : it->second)
+                if (!name.empty() && std::ranges::find(requirements, name) == requirements.end())
+                    requirements.push_back(name);
+        }
+        packets.Dispose();
     }
 
     void MpPlayersDataModel::PutPlayerPacket(StringW playerId, Beatmaps::Packets::MpBeatmapPacket* packet) {

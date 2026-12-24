@@ -1,4 +1,5 @@
 #include "Objects/MpEntitlementChecker.hpp"
+#include "Objects/MpPlayersDataModel.hpp"
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
 #include "GlobalNamespace/BeatmapKey.hpp"
 #include "GlobalNamespace/ILevelGameplaySetupData.hpp"
@@ -24,9 +25,11 @@ namespace MultiplayerCore::Objects {
         using Status = GlobalNamespace::EntitlementsStatus;
         using Key = GlobalNamespace::BeatmapKey;
 
+        constexpr std::array<std::string_view, 5> difficultyNames{"Easy", "Normal", "Hard", "Expert", "ExpertPlus"};
+
         struct RemoteChart {
             std::string characteristic, difficulty;
-            bool mappingExtensions, noodleExtensions;
+            std::vector<std::string> requirements;
         };
 
         // An initial vote may precede SetSelectedBeatmap. Until a chart is
@@ -54,17 +57,14 @@ namespace MultiplayerCore::Objects {
         }
 
         Status RemoteStatus(const std::vector<RemoteChart>& charts, Key key) {
-            constexpr std::array<std::string_view, 5> names{"Easy", "Normal", "Hard", "Expert", "ExpertPlus"};
             const bool exact = key.IsValid();
-            if (exact && static_cast<size_t>(key.difficulty.value__) >= names.size()) return Status::NotOwned;
+            if (exact && static_cast<size_t>(key.difficulty.value__) >= difficultyNames.size()) return Status::NotOwned;
             const auto characteristic = exact ? std::string(key.beatmapCharacteristic->serializedName) : std::string{};
             for (const auto& chart : charts) {
-                if (exact && (chart.characteristic != characteristic || chart.difficulty != names[key.difficulty.value__])) continue;
-                if (chart.mappingExtensions && !SongCore::API::Capabilities::IsCapabilityRegistered("Mapping Extensions")) continue;
-                if (chart.noodleExtensions && !SongCore::API::Capabilities::IsCapabilityRegistered("Noodle Extensions")) continue;
-                // BeatSaver also flags Chroma suggestions. Enforce requirements
-                // from the actual local metadata after download.
-                return Status::NotDownloaded;
+                if (exact && (chart.characteristic != characteristic || chart.difficulty != difficultyNames[key.difficulty.value__])) continue;
+                if (std::ranges::all_of(chart.requirements, [](const auto& name) {
+                    return SongCore::API::Capabilities::IsCapabilityRegistered(name);
+                })) return Status::NotDownloaded;
             }
             return Status::NotOwned;
         }
@@ -78,7 +78,10 @@ namespace MultiplayerCore::Objects {
                     return std::tolower(a) == std::tolower(b);
                 })) continue;
                 for (const auto& diff : version.GetDiffs()) {
-                    charts.push_back({diff.GetCharacteristic(), diff.GetDifficulty(), diff.GetME(), diff.GetNE()});
+                    auto& chart = charts.emplace_back(RemoteChart{diff.GetCharacteristic(), diff.GetDifficulty(), {}});
+                    // Only these BeatSaver flags imply requirements. Chroma can be a suggestion.
+                    if (diff.GetME()) chart.requirements.emplace_back("Mapping Extensions");
+                    if (diff.GetNE()) chart.requirements.emplace_back("Noodle Extensions");
                 }
                 break;
             }
@@ -87,8 +90,14 @@ namespace MultiplayerCore::Objects {
     }
 
     void MpEntitlementChecker::BindLobby(GlobalNamespace::ILobbyGameStateController* lobby, GlobalNamespace::MultiplayerLevelLoader* loader) {
+        BindLobby(lobby, loader, nullptr);
+    }
+
+    void MpEntitlementChecker::BindLobby(GlobalNamespace::ILobbyGameStateController* lobby, GlobalNamespace::MultiplayerLevelLoader* loader,
+                                        GlobalNamespace::ILobbyPlayersDataModel* players) {
         if (_loader != loader) UnbindLobby(_loader);
         _lobby = lobby;
+        _players = players;
         _loader = loader;
         if (!_songsLoaded) {
             _songsLoaded = [owner = SafePtrUnity<MpEntitlementChecker>(this)](auto) {
@@ -106,6 +115,7 @@ namespace MultiplayerCore::Objects {
         }
         _installedByHash.clear();
         _lobby = nullptr;
+        _players = nullptr;
         _loader = nullptr;
     }
 
@@ -245,13 +255,23 @@ namespace MultiplayerCore::Objects {
             } catch (...) {
                 WARNING("Unable to fetch metadata for {}", hash);
             }
-            Lapiz::Utilities::MainThreadScheduler::Schedule([owner, task, remember, id, hash, charts = std::move(charts)]() {
+            Lapiz::Utilities::MainThreadScheduler::Schedule([owner, task, remember, id, hash, charts = std::move(charts)]() mutable {
                 if (!owner || owner->_destroyed) {
                     task->TrySetResult(Status::NotOwned);
                     return;
                 }
                 auto key = owner->CurrentChart(id);
                 auto level = SongCore::API::Loading::GetLevelByHash(hash);
+                if (!level && owner->_players) {
+                    auto players = il2cpp_utils::try_cast<MpPlayersDataModel>(owner->_players).value_or(nullptr);
+                    if (players) {
+                        for (auto& chart : charts) {
+                            auto diff = std::ranges::find(difficultyNames, chart.difficulty);
+                            if (diff != difficultyNames.end())
+                                players->AddChartRequirements(hash, chart.characteristic, diff - difficultyNames.begin(), chart.requirements);
+                        }
+                    }
+                }
                 task->TrySetResult(remember(level ? LocalStatus(level, key) : RemoteStatus(charts, key)));
             });
         }).detach();
