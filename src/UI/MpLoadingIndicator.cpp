@@ -12,6 +12,7 @@
 #include "System/Collections/Generic/IEnumerator_1.hpp"
 #include "GlobalNamespace/ILobbyPlayerData.hpp"
 #include "GlobalNamespace/ILobbyPlayersDataModel.hpp"
+#include "System/Threading/CancellationTokenSource.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/Resources.hpp"
 
@@ -47,6 +48,9 @@ namespace MultiplayerCore::UI {
     void MpLoadingIndicator::Dispose() {
         if (_entitlementChecker) _entitlementChecker->UnbindLobby(_levelLoader);
         _levelLoader->progressUpdated -= {&MpLoadingIndicator::Report, this};
+        _downloadSource = nullptr;
+        if (vert && !vert->m_CachedPtr.IsNull()) UnityEngine::Object::Destroy(vert);
+        vert = nullptr;
     }
 
     void MpLoadingIndicator::Initialize() {
@@ -61,10 +65,18 @@ namespace MultiplayerCore::UI {
     }
 
     void MpLoadingIndicator::Tick() {
-        if (_isDownloading) {
+        // A transfer can finish without reporting 100%. Only display progress for its own pending load.
+        if (_downloadSource &&
+            _downloadSource == _levelLoader->_getBeatmapCancellationTokenSource &&
+            !_downloadSource->IsCancellationRequested &&
+            _levelLoader->_loaderState == GlobalNamespace::MultiplayerLevelLoader::MultiplayerBeatmapLoaderState::LoadingBeatmap &&
+            _levelLoader->_getBeatmapLevelResultTask && !_levelLoader->_getBeatmapLevelResultTask->IsCompleted) {
             _loadingControl->ShowDownloadingProgress(fmt::format("Downloading ({:.2f}%)...", static_cast<float>(_downloadProgress * 100.0f)), _downloadProgress);
             return;
-        } else if (
+        }
+        _downloadSource = nullptr;
+
+        if (
             _screenController->get_countdownShown() &&
             _sessionManager->get_syncTime() >= _gameStateController->get_startTime() &&
             _gameStateController->get_levelStartInitiated() &&
@@ -106,6 +118,6 @@ namespace MultiplayerCore::UI {
 
     void MpLoadingIndicator::Report(double value) {
         _downloadProgress = value;
-        _isDownloading = value < 1.0;
+        _downloadSource = value < 1.0 ? _levelLoader->_getBeatmapCancellationTokenSource : nullptr;
     }
 }

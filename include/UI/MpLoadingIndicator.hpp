@@ -20,7 +20,7 @@
 DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::UI, MpLoadingIndicator, System::Object, ::System::IDisposable*, ::Zenject::IInitializable*, ::Zenject::ITickable*) {
 
     DECLARE_INSTANCE_FIELD_PRIVATE(double, _downloadProgress);
-    DECLARE_INSTANCE_FIELD_PRIVATE(bool, _isDownloading);
+    DECLARE_INSTANCE_FIELD_PRIVATE(System::Threading::CancellationTokenSource*, _downloadSource);
     DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::GameObject*, vert);
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::IMultiplayerSessionManager*, _sessionManager);
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::ILobbyGameStateController*, _gameStateController);
