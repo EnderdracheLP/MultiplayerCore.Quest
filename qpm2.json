@@ -42,7 +42,7 @@
       "qmod": "required"
     },
     "songcore": {
-      "versionRange": "^1.3.7",
+      "versionRange": "^1.4.0",
       "qmod": "required"
     },
     "paper2_scotland2": {
@@ -58,7 +58,7 @@
       "qmod": "required"
     },
     "beatsaverplusplus": {
-      "versionRange": "^0.2.4",
+      "versionRange": "^0.3.0",
       "qmod": "required"
     },
     "web-utils": {
@@ -77,10 +77,6 @@
     },
     "cpp-semver": {
       "versionRange": "^0.1.3",
-      "qmod": "none"
-    },
-    "kaleb": {
-      "versionRange": "^0.1.9",
       "qmod": "none"
     }
   },

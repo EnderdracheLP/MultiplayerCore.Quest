@@ -325,7 +325,7 @@ namespace MultiplayerCore::UI {
     UnityEngine::Sprite* MpRequirementsUI::get_##icon##Icon() { \
         if (!_##icon##Icon || _##icon##Icon->m_CachedPtr.IsNull()) { \
             auto& data = Assets::icon##_png;\
-            _##icon##Icon = BSML::Utilities::LoadSpriteRaw(ArrayW<uint8_t>(std::vector<uint8_t>(data.dataStart, data.dataEnd)));\
+            _##icon##Icon = BSML::Utilities::LoadSpriteRaw(ArrayW<uint8_t>(std::vector<uint8_t>(std::begin(data), std::end(data))));\
         }\
         return _##icon##Icon;\
     }
