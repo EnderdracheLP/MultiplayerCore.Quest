@@ -105,6 +105,12 @@ namespace MultiplayerCore::UI {
     }
 
     void MpLoadingIndicator::Report(double value) {
+        if (value >= 1.0) {
+            _downloadProgress = 0.0;
+            _isDownloading = false;
+            return;
+        }
+
         _downloadProgress = value;
         _isDownloading = value < 1.0;
     }

@@ -144,32 +144,38 @@ namespace MultiplayerCore::Objects {
         SafePtr<System::Threading::CancellationTokenSource> source(cancellationToken._source);
         return StartTask<GlobalNamespace::LoadBeatmapLevelDataResult>([owner, source, levelId](CancellationToken token) -> GlobalNamespace::LoadBeatmapLevelDataResult {
             auto self = owner.ptr();
-            try {
-                auto success = self->_levelDownloader->TryDownloadLevelAsync(levelId, [owner, source, token](double value) {
-                    Lapiz::Utilities::MainThreadScheduler::Schedule([owner, source, token, value]() mutable {
-                        if (!token.IsCancellationRequested) owner->Report(value);
-                    });
-                }).get();
-                if (token.IsCancellationRequested) return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
-                if (!success) {
-                    DEBUG("Failed to download level");
-                    return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
+            auto result = [&]() {
+                try {
+                    auto success = self->_levelDownloader->TryDownloadLevelAsync(levelId, [owner, source, token](double value) {
+                        Lapiz::Utilities::MainThreadScheduler::Schedule([owner, source, token, value]() mutable {
+                            if (!token.IsCancellationRequested) owner->Report(value);
+                        });
+                    }).get();
+                    if (token.IsCancellationRequested) return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
+                    if (!success) {
+                        DEBUG("Failed to download level");
+                        return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
+                    }
+                    auto level = self->_runtimeSongLoader->GetLevelByLevelID(levelId);
+                    if (!level) {
+                        DEBUG("Couldn't get level by id");
+                        return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
+                    }
+                    if (!level->beatmapLevelData) {
+                        DEBUG("level data is null!");
+                        return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
+                    }
+                    DEBUG("Got level data for level {}: {}", levelId, fmt::ptr(level->beatmapLevelData));
+                    return GlobalNamespace::LoadBeatmapLevelDataResult(false, level->beatmapLevelData);
+                } catch(std::exception const& e) {
+                    ERROR("Caught error during beatmap level download: {}, what: {}", typeid(e).name(), e.what());
                 }
-                auto level = self->_runtimeSongLoader->GetLevelByLevelID(levelId);
-                if (!level) {
-                    DEBUG("Couldn't get level by id");
-                    return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
-                }
-                if (!level->beatmapLevelData) {
-                    DEBUG("level data is null!");
-                    return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
-                }
-                DEBUG("Got level data for level {}: {}", levelId, fmt::ptr(level->beatmapLevelData));
-                return GlobalNamespace::LoadBeatmapLevelDataResult(false, level->beatmapLevelData);
-            } catch(std::exception const& e) {
-                ERROR("Caught error during beatmap level download: {}, what: {}", typeid(e).name(), e.what());
-            }
-            return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
+                return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
+            }();
+            Lapiz::Utilities::MainThreadScheduler::Schedule([owner]() mutable {
+                owner->Report(1.0);
+            });
+            return result;
         }, std::forward<CancellationToken>(cancellationToken));
     }
 
