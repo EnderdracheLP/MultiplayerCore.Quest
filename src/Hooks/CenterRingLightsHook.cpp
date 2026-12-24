@@ -19,7 +19,7 @@ MAKE_AUTO_HOOK_MATCH(
     auto lines = self->_horizontalLines;
     if (!rows || !lines) return;
     const auto spots = self->_layoutProvider->activePlayerSpotsCount;
-    if (spots <= 1 || rows.size() == 0 || static_cast<std::size_t>(spots) <= lines.size() / rows.size()) {
+    if (spots <= 1 || rows.empty() || static_cast<std::size_t>(spots) <= lines.size() / rows.size()) {
         CenterRingLights_Resize(self);
         return;
     }

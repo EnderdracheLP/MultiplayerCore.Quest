@@ -1,3 +1,4 @@
+#include "GlobalNamespace/BeatmapCharacteristicExtensions.hpp"
 #include "UI/CustomEditableBeatmapSelectionView.hpp"
 #include "Beatmaps/Packets/MpBeatmapPacket.hpp"
 #include "Beatmaps/Providers/MpBeatmapLevelProvider.hpp"
@@ -6,9 +7,8 @@
 #include "UnityEngine/GameObject.hpp"
 #include "Utilities.hpp"
 #include "logging.hpp"
-#include "songcore/shared/SongCore.hpp"
-#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
-#include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
+#include "songcore/SongCore.hpp"
+#include "beatsaber-hook/safeptr.hpp"
 
 DEFINE_TYPE(MultiplayerCore::UI, CustomEditableBeatmapSelectionView);
 
@@ -19,48 +19,47 @@ namespace MultiplayerCore::UI {
         _mpBeatmapLevelProvider = mpBeatmapLevelProvider;
     }
 
-    void CustomEditableBeatmapSelectionView::SetBeatmap(ByRef<GlobalNamespace::BeatmapKey> beatmapKey) {
-        static auto method = il2cpp_utils::il2cpp_type_check::MetadataGetter<&GlobalNamespace::EditableBeatmapSelectionView::SetBeatmap>::methodInfo();
-        static auto base = [](GlobalNamespace::EditableBeatmapSelectionView* self, ByRef<GlobalNamespace::BeatmapKey> beatmapKey){ return il2cpp_utils::RunMethodRethrow<void, false>(self, method, beatmapKey); };
+    void CustomEditableBeatmapSelectionView::SetBeatmap(by_ref<const GlobalNamespace::BeatmapKey> beatmapKey) {
         ++_selectionRevision;
-        if (!beatmapKey->IsValid()) {
+        // The generated virtual wrapper dispatches back to this override, even
+        // with C++ base qualification. Invoke the base MethodInfo explicitly.
+        static auto method = i2c::metadata_getter<&GlobalNamespace::EditableBeatmapSelectionView::SetBeatmap>::method_info();
+        if (!GlobalNamespace::BeatmapKey(*beatmapKey).IsValid()) {
             DEBUG("beatmapkey was invalid");
-            return base(this, beatmapKey);
+            return cordl_internals::RunMethodRethrow<void>(this, method, beatmapKey);
         }
 
         auto levelHash = HashFromLevelID(beatmapKey->levelId);
         if (levelHash.empty()) { // level wasn't custom
             DEBUG("Level {} wasn't custom", beatmapKey->levelId);
-            return base(this, beatmapKey);
+            return cordl_internals::RunMethodRethrow<void>(this, method, beatmapKey);
         }
 
-        StartCoroutine(custom_types::Helpers::CoroutineHelper::New(SetBeatmapCoroutine(beatmapKey.heldRef, levelHash)));
+        StartCoroutine(custom_types::Helpers::CoroutineHelper::New(SetBeatmapCoroutine((*beatmapKey), levelHash)));
     }
 
     custom_types::Helpers::Coroutine CustomEditableBeatmapSelectionView::SetBeatmapCoroutine(GlobalNamespace::BeatmapKey beatmapKey, std::string levelHash) {
-        // A remote suggestion can also be installed locally. Keep SongCore's own preview.
+        // A recommendation describes the chart, not its artwork. Prefer the
+        // installed level and its SongCore preview, even if a packet arrived.
         GlobalNamespace::BeatmapLevel* level = SongCore::API::Loading::GetLevelByHash(levelHash);
         if (!level) {
-            auto packet = _mpPlayersDataModel->FindLevelPacket(levelHash, beatmapKey.beatmapCharacteristic->serializedName);
+            auto packet = _mpPlayersDataModel->FindLevelPacket(levelHash, GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(beatmapKey.characteristic));
             if (packet) {
                 level = _mpBeatmapLevelProvider->GetBeatmapFromPacket(packet);
             } else {
                 const auto revision = _selectionRevision;
-                SafePtrUnity<CustomEditableBeatmapSelectionView> owner(this);
-                SafePtrUnity<GlobalNamespace::BeatmapCharacteristicSO> characteristic(beatmapKey.beatmapCharacteristic);
-                const std::string levelId(beatmapKey.levelId);
-                auto future = _mpBeatmapLevelProvider->GetBeatmapFromBeatSaverAsync(levelHash);
-                while (future.wait_for(std::chrono::seconds(0)) != std::future_status::ready) co_yield nullptr;
-                if (!owner || revision != owner->_selectionRevision || !characteristic) co_return;
-                beatmapKey.levelId = levelId;
-                beatmapKey.beatmapCharacteristic = characteristic.ptr();
+                safe_ptr<CustomEditableBeatmapSelectionView*> owner(this);
+                safe_ptr<StringW> id(beatmapKey.levelId);
+                auto fut = _mpBeatmapLevelProvider->GetBeatmapFromBeatSaverAsync(levelHash);
+                while (fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) co_yield nullptr;
+                if (!owner || revision != owner->_selectionRevision) co_return;
+                beatmapKey.levelId = id.ptr();
                 try {
-                    level = future.get();
+                    level = fut.get();
                 } catch (...) {
                     WARNING("Preview lookup failed for {}", levelHash);
                 }
             }
-
             if (!level) {
                 _noLevelText->enabled = true;
                 _levelBar->hide = true;
@@ -72,7 +71,7 @@ namespace MultiplayerCore::UI {
         _clearButton->gameObject->SetActive(showClearButton);
         _noLevelText->enabled = false;
         _levelBar->hide = false;
-        _levelBar->Setup(level, beatmapKey.difficulty, beatmapKey.beatmapCharacteristic);
+        _levelBar->Setup(level, beatmapKey.difficulty, beatmapKey.characteristic);
         co_return;
     }
 }

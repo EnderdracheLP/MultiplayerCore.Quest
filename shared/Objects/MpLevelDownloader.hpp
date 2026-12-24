@@ -1,11 +1,12 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
+#include "System/Object.hpp"
+#include "custom-types/macros.hpp"
 #include "System/Threading/CancellationToken.hpp"
 #include <functional>
 #include <future>
-#include <mutex>
 #include <unordered_map>
+#include <mutex>
 
 DECLARE_CLASS_CODEGEN(MultiplayerCore::Objects, MpLevelDownloader, System::Object) {
     DECLARE_CTOR(ctor);

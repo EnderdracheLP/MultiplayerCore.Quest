@@ -6,8 +6,8 @@
 #include <algorithm>
 #include <cctype>
 
-#include "beatsaverplusplus/shared/BeatSaver.hpp"
-#include "songcore/shared/SongCore.hpp"
+#include "beatsaverplusplus/BeatSaver.hpp"
+#include "songcore/SongCore.hpp"
 
 #include "GlobalNamespace/BeatmapLevelsModel.hpp"
 #include "GlobalNamespace/LoadBeatmapLevelDataResult.hpp"
@@ -27,9 +27,9 @@ MAKE_AUTO_HOOK_MATCH(BeatmapLevelsModel_CheckBeatmapLevelDataExistsAsync, &Globa
         // check if locally available, if so return orig
         if (SongCore::API::Loading::GetLevelByHash(levelHash)) return t;
 
-        SafePtr<MultiplayerCore::Task<bool>> original(t);
-        SafePtr<System::Threading::CancellationTokenSource> source(cancelToken._source);
-        return MultiplayerCore::StartTask<bool>([original, source, levelHash](System::Threading::CancellationToken token) {
+        safe_ptr<MultiplayerCore::Task<bool>*> original(t);
+        safe_ptr<System::Threading::CancellationTokenSource*> source(cancelToken._source);
+        return MultiplayerCore::StartTask<bool>([original, source, levelHash = std::string(levelHash)](System::Threading::CancellationToken token) {
             try {
                 using namespace std::chrono_literals;
                 while (!original->IsCompleted && !token.IsCancellationRequested)

@@ -7,7 +7,7 @@
 #include "Zenject/ConcreteIdBinderNonGeneric.hpp"
 #include "GlobalNamespace/LobbyDataModelInstaller.hpp"
 
-#include "lapiz/shared/arrayutils.hpp"
+#include "lapiz/arrayutils.hpp"
 
 MAKE_AUTO_HOOK_MATCH(LobbyDataModelInstaller_InstallBindings, &::GlobalNamespace::LobbyDataModelInstaller::InstallBindings, void, GlobalNamespace::LobbyDataModelInstaller* self) {
     LobbyDataModelInstaller_InstallBindings(self);

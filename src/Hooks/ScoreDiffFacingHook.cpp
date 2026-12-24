@@ -1,13 +1,11 @@
 #include "hooking.hpp"
-#include "GlobalNamespace/IConnectedPlayer.hpp"
+#include "Networking/MultiplayerTypes.hpp"
 #include "GlobalNamespace/MultiplayerScoreDiffText.hpp"
 #include "UnityEngine/Camera.hpp"
 #include "UnityEngine/Quaternion.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/Vector3.hpp"
-#include <bit>
 #include <cmath>
-#include <cstdint>
 #include <numbers>
 
 MAKE_AUTO_HOOK_MATCH(
@@ -20,7 +18,7 @@ MAKE_AUTO_HOOK_MATCH(
     RemoteScoreDiff_FaceCamera(self, scoreDiff);
     // The local duel label shares the animation but owns its own orientation.
     if (!self->_useAutomaticLeadPlayerSelection || !self->get_isActiveAndEnabled()) return;
-    auto player = self->_connectedPlayer;
+    auto player = MultiplayerCore::ConnectedPlayer(self->_connectedPlayer);
     if (!player || player->get_isMe()) return;
     auto camera = UnityEngine::Camera::get_main();
     if (!camera) return;
@@ -31,9 +29,7 @@ MAKE_AUTO_HOOK_MATCH(
     const float dx = position.x - eye.x;
     const float dz = position.z - eye.z;
     const float distanceSquared = dx * dx + dz * dz;
-    // Fast math can fold isfinite away. Reject a non-finite squared distance
-    // by checking its exponent before computing a rotation.
-    if (std::bit_cast<std::uint32_t>(distanceSquared) >= 0x7f800000u || distanceSquared <= 1e-6f) return;
+    if (!std::isfinite(distanceSquared) || distanceSquared <= 1e-6f) return;
 
     // Both children face local -Z with a +90 degree yaw on the panel.
     const float yaw = std::atan2(dx, dz) * (180.0f / std::numbers::pi_v<float>) - 90.0f;

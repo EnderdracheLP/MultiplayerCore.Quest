@@ -1,3 +1,4 @@
+#include "Networking/MultiplayerTypes.hpp"
 #include "GlobalNamespace/LocalMultiplayerSyncState_3.hpp"
 #include "GlobalNamespace/LocalStateBuffer_3.hpp"
 #include "NodePoseSyncState/MpNodePoseSyncStateManager.hpp"
@@ -7,7 +8,7 @@ DEFINE_TYPE(MultiplayerCore::NodePoseSyncState, MpNodePoseSyncStateManager);
 namespace MultiplayerCore::NodePoseSyncState {
     void MpNodePoseSyncStateManager::ctor() {
         INVOKE_CTOR();
-        INVOKE_BASE_CTOR(classof(GlobalNamespace::NodePoseSyncStateManager*));
+        INVOKE_BASE_CTOR(i2c::class_of<GlobalNamespace::NodePoseSyncStateManager*>());
         deltaUpdateFrequencyMs = 10L;
         fullStateUpdateFrequencyMs = 100L;
     }
@@ -26,8 +27,9 @@ namespace MultiplayerCore::NodePoseSyncState {
         _packetSerializer->UnregisterCallback<MpNodePoseSyncStatePacket*>();
     }
 
-    void MpNodePoseSyncStateManager::HandleNodePoseSyncUpdateReceived(MpNodePoseSyncStatePacket* data, GlobalNamespace::IConnectedPlayer* player) {
-        if (!player || !player->get_isConnectionOwner() || !data) return;
+    void MpNodePoseSyncStateManager::HandleNodePoseSyncUpdateReceived(MpNodePoseSyncStatePacket* data, GlobalNamespace::IBeatSaberConnectedPlayer* player) {
+        auto sender = MultiplayerCore::ConnectedPlayer(player);
+        if (!sender || !sender->get_isConnectionOwner() || !data) return;
         const auto delta = data->deltaUpdateFrequencyMs;
         const auto full = data->fullStateUpdateFrequencyMs;
         if (delta <= 0 || full <= 0) return;

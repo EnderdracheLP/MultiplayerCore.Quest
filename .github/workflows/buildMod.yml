@@ -1,113 +1,72 @@
-name: NDK build
+name: Quest build
 
 on:
   workflow_dispatch:
+  pull_request:
   push:
-    paths-ignore:
-      - '**.yml'
-      - '!.github/workflows/buildMod.yml'
-      - '**.json'
-      - '!qpm.json'
-      - '**.ps1'
-      - '!build.ps1'
-      - '!buildQMOD.ps1'
-      - '**.md'
-      - '.gitignore'
-      - '**.zip'
+    branches: ['**']
+    paths-ignore: ['**.md', '.gitignore']
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+    outputs:
+      game:
+        value: ${{ jobs.build.outputs.game }}
+      version:
+        value: ${{ jobs.build.outputs.version }}
 
-env:
-     module_id: MultiplayerCore
-    
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    
+    outputs:
+      game: ${{ steps.metadata.outputs.game }}
+      version: ${{ steps.metadata.outputs.version }}
     steps:
-    - uses: actions/checkout@v4
-      name: Checkout
-      with:
-        submodules: true
-        lfs: true
-        
-    - name: Get Version
-      shell: pwsh
-      run: |
-        $branchParts = '${{ github.ref_name }}'.Split('/'); $branchMain = $branchParts[0]; if ($branchParts[0] -match "^\d+$") { $branchMain = 'pr'; $branchSub = "$($branchParts[0])." } elseif ($branchParts.Length -eq 2) { $branchSub = "$($branchParts[1].Replace('.', '-'))." }; echo "version=$((Get-Content ./qpm.shared.json -Raw | ConvertFrom-Json).config.info.version.Replace('+', '-').Split('-')[0])-$($branchMain).${{ github.run_number }}+$($branchSub)ra${{ github.run_attempt }}.$($env:GITHUB_SHA.Substring(0, 7))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-        $branchParts = '${{ github.ref_name }}'.Split('/'); $branchMain = $branchParts[0]; if ($branchParts[0] -match "^\d+$") { $branchMain = 'pr'; $branchSub = "$($branchParts[0])." } elseif ($branchParts.Length -eq 2) { $branchSub = "$($branchParts[1].Replace('.', '-'))." }; echo "qmodversion=$((Get-Content ./qpm.shared.json -Raw | ConvertFrom-Json).config.info.version.Replace('+', '-').Split('-')[0])+$($branchMain).$($branchSub)r${{ github.run_number }}a${{ github.run_attempt }}.$($env:GITHUB_SHA.Substring(0, 7))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-    - name: Get BSVersion
-      shell: pwsh
-      run: |
-        echo "BSVersion=$((Get-Content ./mod.template.json -Raw | ConvertFrom-Json).packageVersion)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-    - uses: seanmiddleditch/gha-setup-ninja@v5
-
-    - name: Get QPM
-      uses: Fernthedev/qpm-action@v1
-      with:
-        resolve_ndk: true
-        #required
-        workflow_token: ${{secrets.GITHUB_TOKEN}}
-        restore: true # will run restore on download
-        cache: true #will cache dependencies
-        version: '${{ env.version }}'
-        #qpm_qmod: '${{ env.module_id }}_${{ env.qmodversion }}.qmod'
-        
-    - name: QPM Collapse
-      run: |
-        qpm collapse
-        
-    - name: Check dependency Folders
-      run: |
-        echo "Checking extern includes"
-        ls -lh ${GITHUB_WORKSPACE}/extern/includes
-        echo ""
-        echo "Checking libs"
-        ls -lh ${GITHUB_WORKSPACE}/extern/libs
-        echo ""
-        echo "Checking QPM/cache Folder"
-        ls -lh $HOME/.local/share/QPM-RS/cache
-        echo ""
-
-    # - name: Build
-    #   run: |
-    #     cd ${GITHUB_WORKSPACE}
-    #     pwsh -Command ./build.ps1 -actions
-
-    - name: Build & Package QMOD
-      shell: pwsh
-      run: |
-        cd ${{ github.workspace }}
-        qpm package edit --version ${{ env.qmodversion }}
-        qpm qmod zip -i ./build/ -i ./extern/libs/ ${{ env.module_id }}_${{ env.qmodversion }}.qmod
-
-    - name: Get Library Name
-      id: libname
-      run: |
-        cd ./build/
-        pattern="lib${module_id}*.so"
-        files=( $pattern )
-        echo "NAME=${files[0]}" >> $GITHUB_OUTPUT
-
-    - name: Upload non-debug artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: ${{ steps.libname.outputs.NAME }}
-        path: ./build/${{ steps.libname.outputs.NAME }}
-        if-no-files-found: error
-
-
-    - name: Upload debug artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: debug_${{ steps.libname.outputs.NAME }}
-        path: ./build/debug/${{ steps.libname.outputs.NAME }}
-        if-no-files-found: error
-
-
-    - name: Upload QMOD
-      uses: actions/upload-artifact@v4
-      with:
-        name: ${{ env.module_id }}-(UNZIP-for-QMOD).qmod
-        path: ./${{ env.module_id }}_${{ env.qmodversion }}.qmod
-        if-no-files-found: warn
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          lfs: true
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - uses: Fernthedev/qpm-action@v2
+        with:
+          restore: true
+          cache: true
+          resolve_ndk: true
+      - name: Read game and package versions
+        id: metadata
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ -n "$RELEASE_VERSION" ]]; then
+            version="${RELEASE_VERSION#v}"
+            qpm2 package edit --version "$version" --offline
+            qpm2 restore --offline
+          fi
+          echo "version=$(jq -er .version qpm2.json)" >> "$GITHUB_OUTPUT"
+          echo "game=$(jq -er .packageVersion mod.template.json)" >> "$GITHUB_OUTPUT"
+      - name: Build and package
+        run: |
+          cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -S . -B build
+          cmake --build build --parallel 6
+          qpm2 qmod zip --skip_build --offline MultiplayerCore.qmod
+          cp build/debug/libMultiplayerCore.so debug_libMultiplayerCore.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libMultiplayerCore.so
+          path: build/libMultiplayerCore.so
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debug_libMultiplayerCore.so
+          path: debug_libMultiplayerCore.so
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MultiplayerCore-(UNZIP-for-QMOD).qmod
+          path: MultiplayerCore.qmod
+          if-no-files-found: error
