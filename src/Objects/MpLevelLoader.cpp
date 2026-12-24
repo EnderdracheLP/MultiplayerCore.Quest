@@ -13,6 +13,8 @@
 #include "System/Collections/Generic/IReadOnlyList_1.hpp"
 #include "System/Collections/Generic/IReadOnlyCollection_1.hpp"
 #include "System/Action_2.hpp"
+#include <atomic>
+#include <memory>
 #include <type_traits>
 
 DEFINE_TYPE(MultiplayerCore::Objects, MpLevelLoader);
@@ -145,9 +147,15 @@ namespace MultiplayerCore::Objects {
         return StartTask<GlobalNamespace::LoadBeatmapLevelDataResult>([owner, source, levelId](CancellationToken token) -> GlobalNamespace::LoadBeatmapLevelDataResult {
             auto self = owner.ptr();
             try {
-                auto success = self->_levelDownloader->TryDownloadLevelAsync(levelId, [owner, source, token](double value) {
-                    Lapiz::Utilities::MainThreadScheduler::Schedule([owner, source, token, value]() mutable {
-                        if (!token.IsCancellationRequested) owner->Report(value);
+                // Lapiz can drain progress more slowly than the network produces it.
+                // Keep one notification per download. -1 means no notification is queued.
+                auto pending = std::make_shared<std::atomic<double>>(-1.0);
+                auto success = self->_levelDownloader->TryDownloadLevelAsync(levelId, [owner, source, token, pending](double value) {
+                    if (pending->exchange(value) != -1.0) return;
+                    Lapiz::Utilities::MainThreadScheduler::Schedule([owner, source, token, pending]() mutable {
+                        auto latest = pending->exchange(-1.0);
+                        if (!token.IsCancellationRequested && owner->_getBeatmapCancellationTokenSource == source.ptr())
+                            owner->Report(latest);
                     });
                 }).get();
                 if (token.IsCancellationRequested) return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
