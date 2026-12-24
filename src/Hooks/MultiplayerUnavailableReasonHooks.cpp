@@ -97,10 +97,10 @@ MAKE_AUTO_HOOK_MATCH(MultiplayerUnavailableReasonMethods_LocalizedKey, &::Global
 
 MAKE_AUTO_HOOK_MATCH(ConnectionFailedReasonMethods_LocalizedKey, &::GlobalNamespace::ConnectionFailedReasonMethods::LocalizedKey, StringW, GlobalNamespace::ConnectionFailedReason connectionFailedReason) {
     switch(connectionFailedReason.value__) {
-        case 50: { // Version not compatible with lobby host
+        case 50: {
             return
                 "Game Version Unknown\n"
-                "Your game version was not within any version ranges known by the server";
+                "Your Beat Saber version is missing, invalid, or unsupported by this server.";
         }
         case 51: {
             return 
