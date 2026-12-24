@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Abstractions/MpBeatmapLevel.hpp"
-#include "beatsaverplusplus/shared/Models/Beatmap.hpp"
+#include "beatsaverplusplus/Models/Beatmap.hpp"
 
 DECLARE_CLASS_CUSTOM(MultiplayerCore::Beatmaps, BeatSaverBeatmapLevel, Abstractions::MpBeatmapLevel) {
     DECLARE_CTOR(ctor_1, StringW hash);

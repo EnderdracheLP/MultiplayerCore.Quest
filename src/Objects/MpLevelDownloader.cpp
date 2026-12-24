@@ -1,12 +1,13 @@
+#include "beatsaber-hook/threading.hpp"
+#include "beatsaber-hook/safeptr.hpp"
 #include "Objects/MpLevelDownloader.hpp"
-#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
-#include "beatsaverplusplus/shared/BeatSaver.hpp"
-#include "songcore/shared/SongLoader/RuntimeSongLoader.hpp"
-#include "songcore/shared/SongCore.hpp"
+#include "beatsaverplusplus/BeatSaver.hpp"
+#include "songcore/SongLoader/RuntimeSongLoader.hpp"
+#include "songcore/SongCore.hpp"
 #include "logging.hpp"
 #include "Utilities.hpp"
 
-#include "lapiz/shared/utilities/MainThreadScheduler.hpp"
+#include "lapiz/utilities/MainThreadScheduler.hpp"
 #include <chrono>
 #include <cctype>      // std::tolower
 #include <algorithm>   // std::equal
@@ -35,8 +36,8 @@ namespace MultiplayerCore::Objects {
         }
 
         DEBUG("Starting download: {}", levelId);
-        SafePtr<MpLevelDownloader> owner(this);
-        auto task = il2cpp_utils::il2cpp_async(std::launch::async, [owner = std::move(owner), levelId, progress = std::move(progress)]() mutable {
+        safe_ptr<MpLevelDownloader*> owner(this);
+        auto task = il2cpp_async(std::launch::async, [owner = std::move(owner), levelId, progress = std::move(progress)]() mutable {
             // Release managed references when the work ends, even if the future is cached.
             auto liveOwner = std::move(owner);
             return liveOwner->TryDownloadLevelInternal(levelId, std::move(progress));

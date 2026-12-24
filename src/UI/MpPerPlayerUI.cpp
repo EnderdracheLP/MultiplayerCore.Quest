@@ -1,13 +1,15 @@
+#include "Networking/MultiplayerTypes.hpp"
+#include "GlobalNamespace/BeatmapCharacteristicExtensions.hpp"
 #include "UI/MpPerPlayerUI.hpp"
 #include "Hooks/NetworkConfigHooks.hpp"
 #include "Beatmaps/Abstractions/MpBeatmapLevel.hpp"
 #include "Utils/EnumUtils.hpp"
 #include "Utilities.hpp"
-#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
+#include "System/String.hpp"
 
 #include "GlobalNamespace/LobbySetupViewController.hpp"
 #include "GlobalNamespace/ILobbyGameStateController.hpp"
-#include "GlobalNamespace/IMultiplayerSessionManager.hpp"
+#include "GlobalNamespace/IBeatSaberMultiplayerSessionManager.hpp"
 #include "GlobalNamespace/MultiplayerLobbyState.hpp"
 #include "GlobalNamespace/LevelSelectionFlowCoordinator.hpp"
 #include "GlobalNamespace/MultiplayerLevelSelectionFlowCoordinator.hpp"
@@ -32,9 +34,9 @@
 #include "System/Collections/Generic/IEnumerable_1.hpp"
 #include "System/Collections/Generic/IEnumerator_1.hpp"
 
-#include "custom-types/shared/delegate.hpp"
-#include "bsml/shared/BSML.hpp"
-#include "bsml/shared/BSML/MainThreadScheduler.hpp"
+#include "custom-types/delegate.hpp"
+#include "bsml/BSML.hpp"
+#include "bsml/BSML/MainThreadScheduler.hpp"
 
 #include "assets.hpp"
 #include "logging.hpp"
@@ -60,23 +62,24 @@ namespace MultiplayerCore::UI {
     void MpPerPlayerUI::ctor(
             GlobalNamespace::GameServerLobbyFlowCoordinator* gameServerLobbyFlowCoordinator,
             GlobalNamespace::BeatmapLevelsModel* beatmapLevelsModel,
-            GlobalNamespace::IMultiplayerSessionManager* sessionManager,
+            GlobalNamespace::IBeatSaberMultiplayerSessionManager* sessionManager,
             MultiplayerCore::Beatmaps::Providers::MpBeatmapLevelProvider* beatmapLevelProvider,
             MultiplayerCore::Objects::MpPlayersDataModel* playersDataModel,
             MultiplayerCore::Networking::MpPacketSerializer* packetSerializer,
             MultiplayerCore::Repositories::MpStatusRepository* statusRepository
         ) {
+        INVOKE_CTOR();
         // Constructor
         _gameServerLobbyFlowCoordinator = gameServerLobbyFlowCoordinator;
         _lobbyViewController = gameServerLobbyFlowCoordinator->_lobbySetupViewController;
         _gameStateController = gameServerLobbyFlowCoordinator->_lobbyGameStateController;
         _beatmapLevelsModel = beatmapLevelsModel;
-        auto sessManOpt = il2cpp_utils::try_cast<GlobalNamespace::MultiplayerSessionManager>(sessionManager);
-        if (!sessManOpt.has_value()) {
-            CRITICAL("Failed to cast IMultiplayerSessionManager to MultiplayerSessionManager, throwing runtime_error...");
-            throw std::runtime_error("Failed to cast IMultiplayerSessionManager to MultiplayerSessionManager");
+        auto sessManOpt = i2c::try_cast<GlobalNamespace::BeatSaberMultiplayerSessionManager*>(sessionManager);
+        if (!sessManOpt) {
+            CRITICAL("Failed to cast IBeatSaberMultiplayerSessionManager to BeatSaberMultiplayerSessionManager, throwing runtime_error...");
+            throw std::runtime_error("Failed to cast IBeatSaberMultiplayerSessionManager to BeatSaberMultiplayerSessionManager");
         }
-        _multiplayerSessionManager = sessManOpt.value();
+        _multiplayerSessionManager = sessManOpt;
         _beatmapLevelProvider = beatmapLevelProvider;
         _playersDataModel = playersDataModel;
         _packetSerializer = packetSerializer;
@@ -130,6 +133,7 @@ namespace MultiplayerCore::UI {
     }
 
     void MpPerPlayerUI::Dispose() {
+        // Dispose
         ++_difficultyRevision;
         _difficultyReady = false;
         // Remove Event Listeners
@@ -146,6 +150,7 @@ namespace MultiplayerCore::UI {
         // Unregister MpPerPlayerPacket
         _packetSerializer->UnregisterCallback<Players::Packets::MpPerPlayerPacket*>();
         _packetSerializer->UnregisterCallback<Players::Packets::GetMpPerPlayerPacket*>();
+        segmentVert = nullptr;
     }
 
     void MpPerPlayerUI::DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling) {
@@ -166,10 +171,10 @@ namespace MultiplayerCore::UI {
         else
         {
             // Update Difficulty List
-            auto lobbyPlayersDataModel = il2cpp_utils::try_cast<GlobalNamespace::LobbyPlayersDataModel>(_gameServerLobbyFlowCoordinator->_lobbyPlayersDataModel);
+            auto lobbyPlayersDataModel = i2c::try_cast<GlobalNamespace::LobbyPlayersDataModel*>(_gameServerLobbyFlowCoordinator->_lobbyPlayersDataModel);
             if (lobbyPlayersDataModel) {
                 bool _;
-                GlobalNamespace::LobbyPlayerData* playerData = lobbyPlayersDataModel.value()->GetOrCreateLobbyPlayerDataModel(lobbyPlayersDataModel.value()->localUserId, byref(_));
+                GlobalNamespace::LobbyPlayerData* playerData = lobbyPlayersDataModel->GetOrCreateLobbyPlayerDataModel(lobbyPlayersDataModel->localUserId, by_ref(_));
                 if (playerData) {
                     UpdateDifficultyListWithBeatmapKey(playerData->beatmapKey);
                 }
@@ -184,7 +189,7 @@ namespace MultiplayerCore::UI {
                 skipUpdateHandler = false;
 
                 // Request Updated state
-                _multiplayerSessionManager->Send(Players::Packets::GetMpPerPlayerPacket::New_ctor());
+                _packetSerializer->Send(Players::Packets::GetMpPerPlayerPacket::New_ctor());
             }
         }
 
@@ -213,7 +218,7 @@ namespace MultiplayerCore::UI {
         {
             DEBUG("Toggle: {}", toggle->gameObject->name);
 
-            if (toggle->gameObject->name == "FasterSong" || toggle->gameObject->name == "SlowerSong" || 
+            if (toggle->gameObject->name == "FasterSong" || toggle->gameObject->name == "SlowerSong" ||
                 toggle->gameObject->name == "SuperFastSong")
             {
                 toggle->toggle->set_interactable(!ppmt->get_Value());
@@ -227,30 +232,30 @@ namespace MultiplayerCore::UI {
     // void MpPerPlayerUI::DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling) {
     //     // DidDeactivate
     //     if (removedFromHierarchy) {
-            
+
     //     }
     // }
 
 
-    void MpPerPlayerUI::HandleMpPerPlayerPacket(Players::Packets::MpPerPlayerPacket* packet, GlobalNamespace::IConnectedPlayer* player) {
+    void MpPerPlayerUI::HandleMpPerPlayerPacket(Players::Packets::MpPerPlayerPacket* packet, GlobalNamespace::IBeatSaberConnectedPlayer* player) {
         // HandleMpPerPlayerPacket
-        DEBUG("Received MpPerPlayerPacket from {}|{} with values PPDEnabled: {} PPMEnabled: {}", player->userName, player->userId, packet->PPDEnabled, packet->PPMEnabled);
-        
+        DEBUG("Received MpPerPlayerPacket from {}|{} with values PPDEnabled: {} PPMEnabled: {}", MultiplayerCore::ConnectedPlayer(player)->get_userName(), MultiplayerCore::ConnectedPlayer(player)->get_userId(), packet->PPDEnabled, packet->PPMEnabled);
+
         // Check if player is party Owner
-        if (ppdt && ppmt && player->get_isConnectionOwner() && (packet->PPDEnabled != ppdt->get_Value() || packet->PPMEnabled != ppmt->get_Value())) {
+        if (ppdt && ppmt && MultiplayerCore::ConnectedPlayer(player)->get_isConnectionOwner() && (packet->PPDEnabled != ppdt->get_Value() || packet->PPMEnabled != ppmt->get_Value())) {
             DEBUG("Player is Connection Owner, updating toogle values");
             skipUpdateHandler = true;
             ppdt->set_Value(packet->PPDEnabled);
             ppmt->set_Value(packet->PPMEnabled);
             skipUpdateHandler = false;
-        } else if (!player->get_isConnectionOwner()) {
+        } else if (!MultiplayerCore::ConnectedPlayer(player)->get_isConnectionOwner()) {
             WARNING("Player is not Connection Owner, ignoring packet");
         }
 
         // If a SongSpeed modifier was already set, remove it and re-announce our modifiers
         auto modifierController = _gameServerLobbyFlowCoordinator->_selectModifiersViewController->_gameplayModifiersPanelController;
-        if (player->get_isConnectionOwner() && packet->PPMEnabled && modifierController && modifierController->gameplayModifiers && 
-                modifierController->gameplayModifiers->_songSpeed != GlobalNamespace::GameplayModifiers::SongSpeed::Normal) 
+        if (MultiplayerCore::ConnectedPlayer(player)->get_isConnectionOwner() && packet->PPMEnabled && modifierController && modifierController->gameplayModifiers &&
+                modifierController->gameplayModifiers->_songSpeed != GlobalNamespace::GameplayModifiers::SongSpeed::Normal)
         {
             // Can't just set the field, as it checks if the instance changed
             // modifierController->_gameplayModifiers->_songSpeed = GlobalNamespace::GameplayModifiers::SongSpeed::Normal;
@@ -260,23 +265,23 @@ namespace MultiplayerCore::UI {
                         ::System::Nullable_1<::GlobalNamespace::GameplayModifiers::EnabledObstacleType>(), ::System::Nullable_1<bool>(),
                         ::System::Nullable_1<bool>(), ::System::Nullable_1<bool>(), ::System::Nullable_1<bool>(),
                         // SongSpeed is set to Normal
-                        ::System::Nullable_1<::GlobalNamespace::GameplayModifiers::SongSpeed>(true, GlobalNamespace::GameplayModifiers::SongSpeed::Normal), 
+                        ::System::Nullable_1<::GlobalNamespace::GameplayModifiers::SongSpeed>(true, GlobalNamespace::GameplayModifiers::SongSpeed::Normal),
                         ::System::Nullable_1<bool>(),
                         ::System::Nullable_1<bool>(), ::System::Nullable_1<bool>(), ::System::Nullable_1<bool>(), ::System::Nullable_1<bool>());
             _gameServerLobbyFlowCoordinator->_lobbyPlayersDataModel->SetLocalPlayerGameplayModifiers(
                 modifierController->gameplayModifiers);
         }
-        
+
     }
 
-    void MpPerPlayerUI::HandleGetMpPerPlayerPacket(Players::Packets::GetMpPerPlayerPacket* packet, GlobalNamespace::IConnectedPlayer* player) {
+    void MpPerPlayerUI::HandleGetMpPerPlayerPacket(Players::Packets::GetMpPerPlayerPacket* packet, GlobalNamespace::IBeatSaberConnectedPlayer* player) {
         // HandleGetMpPerPlayerPacket
-        DEBUG("Received GetMpPerPlayerPacket from {}|{}", player->userName, player->userId);
+        DEBUG("Received GetMpPerPlayerPacket from {}|{}", MultiplayerCore::ConnectedPlayer(player)->get_userName(), MultiplayerCore::ConnectedPlayer(player)->get_userId());
         // Send MpPerPlayerPacket
         auto ppPacket = Players::Packets::MpPerPlayerPacket::New_ctor();
         ppPacket->PPDEnabled = ppdt->get_Value();
         ppPacket->PPMEnabled = ppmt->get_Value();
-        _multiplayerSessionManager->Send(ppPacket);
+        _packetSerializer->Send(ppPacket);
     }
 
     void MpPerPlayerUI::UpdateButtonsEnabled() {
@@ -288,7 +293,7 @@ namespace MultiplayerCore::UI {
         ppmt->text->alpha = isPartyOwner ? 1.0f : 0.25f;
 
         // Request updated button states from server
-        _multiplayerSessionManager->SendToPlayer(Players::Packets::GetMpPerPlayerPacket::New_ctor(), _multiplayerSessionManager->connectionOwner);
+        _packetSerializer->SendToPlayer(Players::Packets::GetMpPerPlayerPacket::New_ctor(), _multiplayerSessionManager->connectionOwner);
     }
 
     void MpPerPlayerUI::SetLobbyState(GlobalNamespace::MultiplayerLobbyState state) {
@@ -299,24 +304,24 @@ namespace MultiplayerCore::UI {
             return;
         }
 
-        _difficultyCanvasGroup->alpha = (state == GlobalNamespace::MultiplayerLobbyState::LobbySetup || 
+        _difficultyCanvasGroup->alpha = (state == GlobalNamespace::MultiplayerLobbyState::LobbySetup ||
                                         state == GlobalNamespace::MultiplayerLobbyState::LobbyCountdown) ? 1.0f : 0.25f;
 
         auto cells = ListW<::UnityW<::HMUI::TableCell>>(difficultyControl->cells);
         for (auto& cell : cells) {
             if (!cell) continue;
-            cell->set_interactable(state == GlobalNamespace::MultiplayerLobbyState::LobbySetup || 
+            cell->set_interactable(state == GlobalNamespace::MultiplayerLobbyState::LobbySetup ||
                                    state == GlobalNamespace::MultiplayerLobbyState::LobbyCountdown);
         }
 
         if (_lobbyViewController->_isPartyOwner)
         {
-            ppdt->set_interactable(state == GlobalNamespace::MultiplayerLobbyState::LobbySetup || 
+            ppdt->set_interactable(state == GlobalNamespace::MultiplayerLobbyState::LobbySetup ||
                                     state == GlobalNamespace::MultiplayerLobbyState::LobbyCountdown);
             ppmt->set_interactable(state == GlobalNamespace::MultiplayerLobbyState::LobbySetup ||
                                     state == GlobalNamespace::MultiplayerLobbyState::LobbyCountdown);
 
-            ppdt->text->alpha = (state == GlobalNamespace::MultiplayerLobbyState::LobbySetup || 
+            ppdt->text->alpha = (state == GlobalNamespace::MultiplayerLobbyState::LobbySetup ||
                                 state == GlobalNamespace::MultiplayerLobbyState::LobbyCountdown) ? 1.0f : 0.25f;
             ppmt->text->alpha = (state == GlobalNamespace::MultiplayerLobbyState::LobbySetup ||
                                 state == GlobalNamespace::MultiplayerLobbyState::LobbyCountdown) ? 1.0f : 0.25f;
@@ -345,7 +350,7 @@ namespace MultiplayerCore::UI {
 
 
     void MpPerPlayerUI::UpdateDifficultyListWithBeatmapKey(GlobalNamespace::BeatmapKey beatmapKey) {
-        // Stop accepting old clicks before publishing the new key.
+        // The old buttons must stop accepting clicks before the new key is published.
         ClearLocalSelectedBeatmap();
         _currentBeatmapKey = beatmapKey;
         if (!_currentBeatmapKey.IsValid()) {
@@ -357,12 +362,10 @@ namespace MultiplayerCore::UI {
         if (!levelHash.empty() && _beatmapLevelProvider) {
             DEBUG("Level is custom, trying to get beatmap for hash {}", levelHash);
             std::shared_future fut = _beatmapLevelProvider->GetBeatmapAsync(levelHash);
-            BSML::MainThreadScheduler::AwaitFuture(fut, [fut, levelHash, this, owner = SafePtr<MpPerPlayerUI>(this), revision = _difficultyRevision](){
+            BSML::MainThreadScheduler::AwaitFuture(fut, [fut, levelHash, this, owner = safe_ptr<MpPerPlayerUI*>(this), revision = _difficultyRevision](){
                 if (revision != _difficultyRevision || !_currentBeatmapKey.IsValid()) return;
-                auto levelOpt = il2cpp_utils::try_cast<MultiplayerCore::Beatmaps::Abstractions::MpBeatmapLevel>(fut.get());
-                if (!_currentBeatmapKey.IsValid() || HashFromLevelID(_currentBeatmapKey.levelId) != levelHash) return;
-                StringW characteristic = _currentBeatmapKey.beatmapCharacteristic->serializedName;
-                auto level = levelOpt.value_or(nullptr);
+                auto characteristic = GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(_currentBeatmapKey.characteristic);
+                auto level = i2c::try_cast<MultiplayerCore::Beatmaps::Abstractions::MpBeatmapLevel*>(fut.get());
                 if (!level || !level->requirements.contains(std::string(characteristic)) ||
                     level->requirements.at(std::string(characteristic)).empty()) {
                     auto packet = _playersDataModel->FindLevelPacket(levelHash, characteristic);
@@ -388,11 +391,11 @@ namespace MultiplayerCore::UI {
         else
         {
             DEBUG("LevelId not custom: {}, getting difficulties from basegame", beatmapKey.levelId);
-            auto level = _beatmapLevelsModel->GetBeatmapLevel(beatmapKey.levelId);
+            auto level = _beatmapLevelsModel->GetBeatmapLevel(beatmapKey.levelId, false);
             if (level)
             {
                 // Convert our difficulties into a string list
-                auto enumerator = level->GetDifficulties(beatmapKey.beatmapCharacteristic)->GetEnumerator();
+                auto enumerator = level->GetDifficulties(beatmapKey.gameplayType, beatmapKey.characteristic)->GetEnumerator();
                 ListW<StringW> difficulties = ListW<StringW>::New();
                 while (enumerator->i___System__Collections__IEnumerator()->MoveNext())
                 {
@@ -414,16 +417,16 @@ namespace MultiplayerCore::UI {
 
         _allowedDifficulties->Clear();
         // Cast because cordl is missing most of the getters on the interface type
-        auto upm = il2cpp_utils::try_cast<GlobalNamespace::UnifiedNetworkPlayerModel>(_gameServerLobbyFlowCoordinator->_unifiedNetworkPlayerModel);
-        if (!upm.has_value()) {
+        auto upm = i2c::try_cast<GlobalNamespace::UnifiedNetworkPlayerModel*>(_gameServerLobbyFlowCoordinator->_unifiedNetworkPlayerModel);
+        if (!(upm != nullptr)) {
             ERROR("Failed to get UnifiedNetworkPlayerModel, returning...");
             return;
         }
-        auto diffMask = upm.value()->selectionMask.difficulties;
+        auto diffMask = upm->selectionMask.difficulties;
         std::vector<BeatmapDifficulty> allowed;
         for (auto& name : difficulties) {
             BeatmapDifficulty difficulty;
-            if (!BeatmapDifficultySerializedMethods::BeatmapDifficultyFromSerializedName(name, byref(difficulty)))
+            if (!BeatmapDifficultySerializedMethods::BeatmapDifficultyFromSerializedName(name, by_ref(difficulty)))
                 continue;
             if (GlobalNamespace::BeatmapDifficultyMaskExtensions::Contains(diffMask, difficulty))
                 allowed.push_back(difficulty);
@@ -438,8 +441,8 @@ namespace MultiplayerCore::UI {
         for (auto difficulty : allowed)
             _allowedDifficulties->Add(BeatmapDifficultySerializedMethods::SerializedName(difficulty)->Replace("ExpertPlus", "Expert+"));
 
-        // Updating the control can itself trigger selection events.
-        BSML::MainThreadScheduler::Schedule([this, owner = SafePtr<MpPerPlayerUI>(this), revision = _difficultyRevision](){
+        // SetTexts and SelectCellWithNumber may themselves invoke change callbacks.
+        BSML::MainThreadScheduler::Schedule([this, owner = safe_ptr<MpPerPlayerUI*>(this), revision = _difficultyRevision](){
             if (revision != _difficultyRevision || !_currentBeatmapKey.IsValid()) return;
             if (!segmentVert || segmentVert->m_CachedPtr.IsNull() || !difficultyControl || difficultyControl->m_CachedPtr.IsNull()) return;
             if (_allowedDifficulties->Count > 1) {
@@ -464,7 +467,7 @@ namespace MultiplayerCore::UI {
             !_gameServerLobbyFlowCoordinator->_lobbyPlayersDataModel) return;
         auto diffName = _allowedDifficulties->get_Item(index);
         BeatmapDifficulty diff;
-        if (!BeatmapDifficultySerializedMethods::BeatmapDifficultyFromSerializedName(diffName, byref(diff))) {
+        if (!BeatmapDifficultySerializedMethods::BeatmapDifficultyFromSerializedName(diffName, by_ref(diff))) {
             ERROR("Failed to get difficulty value for {}", diffName);
             return;
         }
@@ -482,7 +485,7 @@ namespace MultiplayerCore::UI {
         auto ppPacket = Players::Packets::MpPerPlayerPacket::New_ctor();
         ppPacket->PPDEnabled = value;
         if (ppmt) ppPacket->PPMEnabled = ppmt->get_Value();
-        _multiplayerSessionManager->SendToPlayer(ppPacket->i_INetSerializable(), _multiplayerSessionManager->connectionOwner);
+        _packetSerializer->SendToPlayer(ppPacket, _multiplayerSessionManager->connectionOwner);
     }
 
     bool MpPerPlayerUI::get_PerPlayerDifficulty() {
@@ -498,7 +501,7 @@ namespace MultiplayerCore::UI {
         auto ppPacket = Players::Packets::MpPerPlayerPacket::New_ctor();
         if (ppdt) ppPacket->PPDEnabled = ppdt->get_Value();
         ppPacket->PPMEnabled = value;
-        _multiplayerSessionManager->SendToPlayer(ppPacket->i_INetSerializable(), _multiplayerSessionManager->connectionOwner);
+        _packetSerializer->SendToPlayer(ppPacket, _multiplayerSessionManager->connectionOwner);
     }
 
     bool MpPerPlayerUI::get_PerPlayerModifiers() {

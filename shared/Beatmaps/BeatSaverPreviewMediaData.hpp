@@ -1,15 +1,19 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
+#include "System/Object.hpp"
+#include "custom-types/macros.hpp"
 
 #include "GlobalNamespace/IPreviewMediaData.hpp"
 #include "System/Threading/Tasks/Task_1.hpp"
 #include "UnityEngine/Sprite.hpp"
 #include "UnityEngine/AudioClip.hpp"
 #include "Packets/MpBeatmapPacket.hpp"
+#include "beatsaber-hook/safeptr.hpp"
+#include "custom-types/coroutine.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::Beatmaps, BeatSaverPreviewMediaData, System::Object, GlobalNamespace::IPreviewMediaData*) {
     DECLARE_CTOR(ctor, StringW levelHash);
+    DECLARE_SIMPLE_DTOR();
 
     DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::Sprite*, _cachedCoverImage);
     DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::AudioClip*, _cachedAudioClip);
@@ -27,4 +31,8 @@ DECLARE_CLASS_CODEGEN_INTERFACES(MultiplayerCore::Beatmaps, BeatSaverPreviewMedi
     private:
         std::string _levelHash;
         unsigned _coverUsers = 0;
+        int _coverGeneration = 0;
+        int _audioGeneration = 0;
+        static custom_types::Helpers::Coroutine LoadAudio(safe_ptr<System::Object*> rootedOwner,
+            safe_ptr<System::Threading::Tasks::Task_1<UnityEngine::AudioClip*>*> task, std::string url, int generation);
 };

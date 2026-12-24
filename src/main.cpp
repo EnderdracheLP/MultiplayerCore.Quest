@@ -2,13 +2,13 @@
 #include "hooking.hpp"
 #include "logging.hpp"
 
-#include "custom-types/shared/register.hpp"
+#include "custom-types/register.hpp"
 
 #include "Installers/MpAppInstaller.hpp"
 #include "Installers/MpMenuInstaller.hpp"
 
-#include "lapiz/shared/zenject/Zenjector.hpp"
-#include "bsml/shared/BSML.hpp"
+#include "lapiz/zenject/Zenjector.hpp"
+#include "bsml/BSML.hpp"
 
 #define BEATSAVER_PLUSPLUS_AUTO_INIT
 
@@ -24,7 +24,7 @@ MPCORE_EXPORT_FUNC void setup(CModInfo* info) {
 
 MPCORE_EXPORT_FUNC void late_load() {
 
-    il2cpp_functions::Init();
+    i2c::functions::initialize();
     custom_types::Register::AutoRegister();
     MultiplayerCore::Hooking::InstallHooks();
     BSML::Init();

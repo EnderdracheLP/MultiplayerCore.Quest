@@ -1,5 +1,5 @@
 #include "hooking.hpp"
-#include "GlobalNamespace/IConnectedPlayer.hpp"
+#include "Networking/MultiplayerTypes.hpp"
 #include "GlobalNamespace/MultiplayerConnectedPlayerFacade.hpp"
 #include "GlobalNamespace/MultiplayerConnectedPlayerIntroAnimator.hpp"
 #include "GlobalNamespace/MultiplayerIntroAnimationController.hpp"
@@ -21,15 +21,15 @@ MAKE_AUTO_HOOK_MATCH(
     auto manager = self->_multiplayerPlayersManager;
     auto players = manager->get_allActiveAtGameStartPlayers();
     if (!players) return;
-    using Players = System::Collections::Generic::IReadOnlyCollection_1<GlobalNamespace::IConnectedPlayer*>;
+    using Players = System::Collections::Generic::IReadOnlyCollection_1<GlobalNamespace::IBeatSaberConnectedPlayer*>;
     const auto count = static_cast<Players*>(*players)->get_Count();
     int remotes = 0;
     for (int i = 0; i < count; ++i) {
-        auto player = players->Item[i];
+        auto player = MultiplayerCore::ConnectedPlayer(players->Item[i]);
         if (!player || player->get_isMe() || ++remotes <= 4) continue;
 
         GlobalNamespace::MultiplayerConnectedPlayerFacade* facade = nullptr;
-        if (!manager->TryGetConnectedPlayerController(player->get_userId(), byref(facade)) ||
+        if (!manager->TryGetConnectedPlayerController(player->get_userId(), by_ref(facade)) ||
             !facade || facade->m_CachedPtr.IsNull()) continue;
         auto animator = facade->get_introAnimator();
         if (!animator) continue;

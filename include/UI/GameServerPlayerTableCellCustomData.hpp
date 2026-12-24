@@ -1,8 +1,9 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
-#include "custom-types/shared/coroutine.hpp"
-#include "lapiz/shared/macros.hpp"
+#include "System/Object.hpp"
+#include "custom-types/macros.hpp"
+#include "custom-types/coroutine.hpp"
+#include "lapiz/macros.hpp"
 #include "UnityEngine/MonoBehaviour.hpp"
 #include "../Objects/MpPlayersDataModel.hpp"
 #include "Beatmaps/Providers/MpBeatmapLevelProvider.hpp"

@@ -2,7 +2,7 @@
 
 #include "logging.hpp"
 #include "assets.hpp"
-#include "bsml/shared/BSML.hpp"
+#include "bsml/BSML.hpp"
 #include "GlobalNamespace/LevelBar.hpp"
 #include "UnityEngine/Object.hpp"
 #include "UnityEngine/Resources.hpp"
@@ -18,7 +18,7 @@ namespace MultiplayerCore::UI {
 
     void MpColorsUI::PostParse() {
         _colorSchemeView = UnityEngine::Object::Instantiate(
-            UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::ColorSchemeView*>()->First(),
+            UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::ColorSchemeView*>().front(),
             selectedColorTransform
         );
 

@@ -1,6 +1,5 @@
 #include "hooking.hpp"
-#include "GlobalNamespace/IMultiplayerSessionManager.hpp"
-#include "GlobalNamespace/IConnectedPlayer.hpp"
+#include "Networking/MultiplayerTypes.hpp"
 
 #include "GlobalNamespace/FadeInOutController.hpp"
 #include "GlobalNamespace/GameServerLobbyFlowCoordinator.hpp"
@@ -19,8 +18,8 @@ namespace {
         auto* model = controller->_lobbyGameStateModel;
         if (!model || model->gameState != MultiplayerGameState::Game) return;
 
-        auto* session = controller->_multiplayerSessionManager;
-        auto* owner = session ? session->get_connectionOwner() : nullptr;
+        auto* session = MultiplayerCore::Session(controller->_multiplayerSessionManager);
+        auto* owner = session ? MultiplayerCore::ConnectedPlayer(session->connectionOwner) : nullptr;
         if (!owner || !owner->get_userId() || owner->get_userId() != userId) return;
 
         // The song ended between the initial Game reply and GetStartedLevel.

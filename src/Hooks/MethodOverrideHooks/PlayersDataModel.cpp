@@ -8,6 +8,7 @@
 
 
 #include "GlobalNamespace/NetworkUtility.hpp"
+#include "GlobalNamespace/BeatSaberNetworkUtility.hpp"
 #include "GlobalNamespace/AuthenticationToken.hpp"
 
 using namespace MultiplayerCore::Objects;
@@ -17,7 +18,7 @@ MAKE_AUTO_HOOK_ORIG_MATCH(LobbyPlayersDataModel_Activate, &::GlobalNamespace::Lo
     if (!lock) {
         LobbyPlayersDataModel_Activate(self);
     } else {
-        static auto customKlass = classof(MpPlayersDataModel*);
+        static auto customKlass = i2c::class_of<MpPlayersDataModel*>();
         if (self->klass == customKlass)
             reinterpret_cast<MpPlayersDataModel*>(self)->Activate_override();
         else
@@ -30,7 +31,7 @@ MAKE_AUTO_HOOK_ORIG_MATCH(LobbyPlayersDataModel_Deactivate, &::GlobalNamespace::
     if (!lock) {
         LobbyPlayersDataModel_Deactivate(self);
     } else {
-        static auto customKlass = classof(MpPlayersDataModel*);
+        static auto customKlass = i2c::class_of<MpPlayersDataModel*>();
         if (self->klass == customKlass)
             reinterpret_cast<MpPlayersDataModel*>(self)->Deactivate_override();
         else
@@ -43,7 +44,7 @@ MAKE_AUTO_HOOK_ORIG_MATCH(LobbyPlayersDataModel_HandleMultiplayerSessionManagerP
     if (!lock) {
         LobbyPlayersDataModel_HandleMultiplayerSessionManagerPlayerConnected(self, connectedPlayer);
     } else {
-        static auto customKlass = classof(MpPlayersDataModel*);
+        static auto customKlass = i2c::class_of<MpPlayersDataModel*>();
         if (self->klass == customKlass)
             reinterpret_cast<MpPlayersDataModel*>(self)->HandlePlayerConnected(connectedPlayer);
         else
@@ -57,7 +58,7 @@ MAKE_AUTO_HOOK_ORIG_MATCH(LobbyPlayersDataModel_HandleMenuRpcManagerGetRecommend
     if (!lock) {
         LobbyPlayersDataModel_HandleMenuRpcManagerGetRecommendedBeatmap(self, userId);
     } else {
-        static auto customKlass = classof(MpPlayersDataModel*);
+        static auto customKlass = i2c::class_of<MpPlayersDataModel*>();
         if (self->klass == customKlass)
             reinterpret_cast<MpPlayersDataModel*>(self)->HandleMenuRpcManagerGetRecommendedBeatmap_override(userId);
         else
@@ -70,7 +71,7 @@ MAKE_AUTO_HOOK_ORIG_MATCH(LobbyPlayersDataModel_HandleMenuRpcManagerRecommendBea
     if (!lock) {
         LobbyPlayersDataModel_HandleMenuRpcManagerRecommendBeatmap(self, userId, beatmapKey);
     } else {
-        static auto customKlass = classof(MpPlayersDataModel*);
+        static auto customKlass = i2c::class_of<MpPlayersDataModel*>();
         if (self->klass == customKlass)
             reinterpret_cast<MpPlayersDataModel*>(self)->HandleMenuRpcManagerRecommendBeatmap_override(userId, beatmapKey);
         else
@@ -78,17 +79,17 @@ MAKE_AUTO_HOOK_ORIG_MATCH(LobbyPlayersDataModel_HandleMenuRpcManagerRecommendBea
     }
 }
 // override SetLocalPlayerBeatmapLevel
-MAKE_AUTO_HOOK_ORIG_MATCH(LobbyPlayersDataModel_SetLocalPlayerBeatmapLevel, &::GlobalNamespace::LobbyPlayersDataModel::SetLocalPlayerBeatmapLevel, void, GlobalNamespace::LobbyPlayersDataModel* self, ByRef<GlobalNamespace::BeatmapKey> key) {
+MAKE_AUTO_HOOK_ORIG_MATCH(LobbyPlayersDataModel_SetLocalPlayerBeatmapLevel, &::GlobalNamespace::LobbyPlayersDataModel::SetLocalPlayerBeatmapLevel, void, GlobalNamespace::LobbyPlayersDataModel* self, by_ref<const GlobalNamespace::BeatmapKey> key) {
     INVOKE_LOCK(LobbyPlayersDataModel_SetLocalPlayerBeatmapLevel);
     if (!lock) {
         DEBUG("LobbyPlayersDataModel_SetLocalPlayerBeatmapLevel not locked, calling original");
         LobbyPlayersDataModel_SetLocalPlayerBeatmapLevel(self, key);
     } else {
-        static auto customKlass = classof(MpPlayersDataModel*);
+        static auto customKlass = i2c::class_of<MpPlayersDataModel*>();
         if (self->klass == customKlass)
         {
             DEBUG("LobbyPlayersDataModel_SetLocalPlayerBeatmapLevel locked customKlass, calling override");
-            reinterpret_cast<MpPlayersDataModel*>(self)->SetLocalPlayerBeatmapLevel_override(key.heldRef);
+            reinterpret_cast<MpPlayersDataModel*>(self)->SetLocalPlayerBeatmapLevel_override((*key));
         }
         else
         {
@@ -97,22 +98,18 @@ MAKE_AUTO_HOOK_ORIG_MATCH(LobbyPlayersDataModel_SetLocalPlayerBeatmapLevel, &::G
     }
 }
 
-MAKE_AUTO_HOOK_ORIG_MATCH(NetworkUtility_GetHashedUserId, &::GlobalNamespace::NetworkUtility::GetHashedUserId, StringW, StringW userId, ::GlobalNamespace::AuthenticationToken::Platform platform) {
-    // StringW prefix;
-    // if (getConfig().config.FindMember("UserIdPrefix") != getConfig().config.MemberEnd() && getConfig().config["UserIdPrefix"].IsString())
-    //     prefix = StringW(getConfig().config["UserIdPrefix"].GetString());
+MAKE_AUTO_HOOK_ORIG_MATCH(NetworkUtility_GetHashedUserId, &::GlobalNamespace::BeatSaberNetworkUtility::GetHashedUserId, StringW, StringW userId, ::GlobalNamespace::AuthenticationToken::PlatformType platform) {
+    using Platform = ::GlobalNamespace::AuthenticationToken::PlatformType;
+    constexpr int picoPlatform = 20;
+    if (!userId || !MultiplayerCore::Hooks::NetworkConfigHooks::IsOverridingAPI())
+        return NetworkUtility_GetHashedUserId(userId, platform);
 
-    if (MultiplayerCore::Hooks::NetworkConfigHooks::IsOverridingAPI() && (platform == ::GlobalNamespace::AuthenticationToken::Platform::OculusQuest || platform == ::GlobalNamespace::AuthenticationToken::Platform::Oculus)) {
-        DEBUG("User is on Quest, using custom prefix");
-        StringW hashedUserId = ::GlobalNamespace::NetworkUtility::GetHashBase64(/*prefix + */StringW("OculusQuest#" + userId));
-        return hashedUserId;
-    }
-    else if (MultiplayerCore::Hooks::NetworkConfigHooks::IsOverridingAPI() && platform.value__ == 20) {
-        DEBUG("User is on Pico, using custom prefix");
-        StringW hashedUserId = ::GlobalNamespace::NetworkUtility::GetHashBase64(/*prefix + */StringW("Pico#" + userId));
-        return hashedUserId;
-    }
-    else {
-        return NetworkUtility_GetHashedUserId(/*prefix ? prefix + userId : */userId, platform);
-    }
+    const bool quest = platform == Platform::OculusQuest || platform == Platform::Oculus;
+    if (!quest && platform.value__ != picoPlatform)
+        return NetworkUtility_GetHashedUserId(userId, platform);
+
+    // A narrow literal + StringW resolves to pointer arithmetic through bool.
+    std::u16string input = quest ? u"OculusQuest#" : u"Pico#";
+    input.append(std::u16string_view(userId));
+    return ::GlobalNamespace::NetworkUtility::GetHashBase64(StringW(input));
 }

@@ -1,6 +1,6 @@
+#include "Networking/MultiplayerTypes.hpp"
 #include "Objects/MpEntitlementChecker.hpp"
-#include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
-#include "GlobalNamespace/BeatmapKey.hpp"
+#include "GlobalNamespace/BeatmapCharacteristicExtensions.hpp"
 #include "GlobalNamespace/ILevelGameplaySetupData.hpp"
 #include <algorithm>
 #include <array>
@@ -9,13 +9,13 @@
 #include "tasks.hpp"
 #include "Utilities.hpp"
 
-#include "lapiz/shared/utilities/MainThreadScheduler.hpp"
-#include "bsml/shared/Helpers/delegates.hpp"
-#include "beatsaverplusplus/shared/BeatSaver.hpp"
-#include "songcore/shared/SongCore.hpp"
+#include "lapiz/utilities/MainThreadScheduler.hpp"
+#include "bsml/Helpers/delegates.hpp"
+#include "beatsaverplusplus/BeatSaver.hpp"
+#include "songcore/SongLoader/RuntimeSongLoader.hpp"
 
 #include "GlobalNamespace/IMenuRpcManager.hpp"
-#include "GlobalNamespace/IConnectedPlayer.hpp"
+#include "GlobalNamespace/IBeatSaberConnectedPlayer.hpp"
 
 DEFINE_TYPE(MultiplayerCore::Objects, MpEntitlementChecker);
 
@@ -38,7 +38,7 @@ namespace MultiplayerCore::Objects {
             if (!details) return Status::Ok;
             bool found = false;
             const bool exact = key.IsValid();
-            const auto characteristic = exact ? std::string(key.beatmapCharacteristic->serializedName) : std::string{};
+            const auto characteristic = exact ? std::string(GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(key.characteristic)) : std::string{};
             for (const auto& [name, set] : details->get().characteristicNameToBeatmapDetailsSet) {
                 if (exact && name != characteristic) continue;
                 for (const auto& [difficulty, chart] : set.difficultyToDifficultyBeatmapDetails) {
@@ -57,7 +57,7 @@ namespace MultiplayerCore::Objects {
             constexpr std::array<std::string_view, 5> names{"Easy", "Normal", "Hard", "Expert", "ExpertPlus"};
             const bool exact = key.IsValid();
             if (exact && static_cast<size_t>(key.difficulty.value__) >= names.size()) return Status::NotOwned;
-            const auto characteristic = exact ? std::string(key.beatmapCharacteristic->serializedName) : std::string{};
+            const auto characteristic = exact ? std::string(GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(key.characteristic)) : std::string{};
             for (const auto& chart : charts) {
                 if (exact && (chart.characteristic != characteristic || chart.difficulty != names[key.difficulty.value__])) continue;
                 if (chart.mappingExtensions && !SongCore::API::Capabilities::IsCapabilityRegistered("Mapping Extensions")) continue;
@@ -91,18 +91,18 @@ namespace MultiplayerCore::Objects {
         _lobby = lobby;
         _loader = loader;
         if (!_songsLoaded) {
-            _songsLoaded = [owner = SafePtrUnity<MpEntitlementChecker>(this)](auto) {
+            _songsLoaded.emplace([owner = safe_ptr<MpEntitlementChecker*>(this)](auto) {
                 if (owner && !owner->_destroyed) owner->OnSongsLoaded();
-            };
-            SongCore::API::Loading::GetSongsLoadedEvent() += _songsLoaded;
+            });
+            SongCore::API::Loading::GetSongsLoadedEvent() += *_songsLoaded;
         }
     }
 
     void MpEntitlementChecker::UnbindLobby(GlobalNamespace::MultiplayerLevelLoader* loader) {
         if (_loader != loader) return;
         if (_songsLoaded) {
-            SongCore::API::Loading::GetSongsLoadedEvent() -= _songsLoaded;
-            _songsLoaded = {};
+            SongCore::API::Loading::GetSongsLoadedEvent() -= *_songsLoaded;
+            _songsLoaded.reset();
         }
         _installedByHash.clear();
         _lobby = nullptr;
@@ -122,7 +122,7 @@ namespace MultiplayerCore::Objects {
         // The active loader sends its own terminal status. Do not clear the
         // server's readiness cache in the middle of a multiplayer download.
         if (!changed || !_loader || _loader->_gameplaySetupData || !_sessionManager->isConnected) return;
-        auto* local = _sessionManager->get_localPlayer();
+        auto local = MultiplayerCore::ConnectedPlayer(_sessionManager->localPlayer);
         if (local && local->HasState("in_menu")) _rpcManager->InvalidateLevelEntitlementStatuses();
     }
 
@@ -140,11 +140,11 @@ namespace MultiplayerCore::Objects {
 
     void MpEntitlementChecker::ctor() {
         INVOKE_CTOR();
-        INVOKE_BASE_CTOR(classof(GlobalNamespace::NetworkPlayerEntitlementChecker*));
+        INVOKE_BASE_CTOR(i2c::class_of<GlobalNamespace::NetworkPlayerEntitlementChecker*>());
     }
 
-    void MpEntitlementChecker::Inject(GlobalNamespace::IMultiplayerSessionManager* sessionManager) {
-        _sessionManager = sessionManager;
+    void MpEntitlementChecker::Inject(GlobalNamespace::IBeatSaberMultiplayerSessionManager* sessionManager) {
+        _sessionManager = MultiplayerCore::Session(sessionManager);
     }
 
     void MpEntitlementChecker::Start_override() {
@@ -205,9 +205,9 @@ namespace MultiplayerCore::Objects {
 
         const std::string id(levelId);
         const std::string hash = HashFromLevelID(levelId);
-        auto* local = _sessionManager->get_localPlayer();
+        auto* local = MultiplayerCore::ConnectedPlayer(_sessionManager->localPlayer);
         const std::string localUserId = local ? std::string(local->get_userId()) : std::string{};
-        SafePtrUnity<MpEntitlementChecker> owner(this);
+        safe_ptr<MpEntitlementChecker*> owner(this);
         auto remember = [owner, localUserId, id](Status status) {
             if (!localUserId.empty() && owner && !owner->_destroyed) {
                 std::lock_guard lock(owner->_entitlementsMutex);
@@ -218,13 +218,13 @@ namespace MultiplayerCore::Objects {
 
         if (hash.empty()) {
             // Invoke the base method while the original-method guard is active.
-            SafePtr<EntitlementsStatusTask> base(NetworkPlayerEntitlementChecker::GetEntitlementStatus(levelId));
+            safe_ptr<EntitlementsStatusTask*> base(NetworkPlayerEntitlementChecker::GetEntitlementStatus(levelId));
             auto task = StartTask<Status>([base, remember]() {
                 using namespace std::chrono_literals;
                 while (!base->IsCompleted) std::this_thread::sleep_for(10ms);
                 return remember(base->IsFaulted || base->IsCanceled ? Status::NotOwned : base->Result);
             });
-            _entitlementsTasks.emplace(id, task);
+            _entitlementsTasks[id] = task;
             return task;
         }
 
@@ -236,9 +236,9 @@ namespace MultiplayerCore::Objects {
 
         // Only fetch metadata on the worker. Re-read the current chart and
         // installation state on the main thread when completing the request.
-        SafePtr<EntitlementsStatusTask> task(EntitlementsStatusTask::New_ctor());
-        _entitlementsTasks.emplace(id, task);
-        il2cpp_utils::il2cpp_aware_thread([owner, task, remember, id, hash]() {
+        safe_ptr<EntitlementsStatusTask*> task(EntitlementsStatusTask::New_ctor());
+        _entitlementsTasks[id] = task;
+        il2cpp_thread([owner, task, remember, id, hash]() {
             std::vector<RemoteChart> charts;
             try {
                 charts = FetchCharts(hash);

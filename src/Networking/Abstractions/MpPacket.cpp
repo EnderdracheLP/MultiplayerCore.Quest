@@ -1,5 +1,5 @@
 #include "Networking/Abstractions/MpPacket.hpp"
-#include "custom-types/shared/register.hpp"
+#include "custom-types/register.hpp"
 using namespace LiteNetLib::Utils;
 
 DEFINE_TYPE(MultiplayerCore::Networking::Abstractions, MpPacket);

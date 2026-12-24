@@ -8,7 +8,7 @@
 
 #include "Zenject/DiContainer.hpp"
 #include "Zenject/ConcreteIdBinderNonGeneric.hpp"
-#include "lapiz/shared/arrayutils.hpp"
+#include "lapiz/arrayutils.hpp"
 
 MAKE_AUTO_HOOK_MATCH(MultiplayerMenuInstaller_InstallBindings, &::GlobalNamespace::MultiplayerMenuInstaller::InstallBindings, void, GlobalNamespace::MultiplayerMenuInstaller* self) {
     MultiplayerMenuInstaller_InstallBindings(self);

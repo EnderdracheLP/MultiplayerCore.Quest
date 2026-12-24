@@ -66,3 +66,9 @@ ndkpath.txt
 mod.json
 tombstone_*
 .cache
+
+/qpm.settings.json
+/toolchain.json
+/ndkpath.txt
+/*.qpkg
+!/cmake/*.cmake

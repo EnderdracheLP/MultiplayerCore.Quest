@@ -1,14 +1,17 @@
+#include "Networking/MultiplayerTypes.hpp"
+#include "GlobalNamespace/BeatmapCharacteristicExtensions.hpp"
 #include "Objects/MpLevelLoader.hpp"
 #include "Utils/ExtraSongData.hpp"
-#include "lapiz/shared/utilities/MainThreadScheduler.hpp"
-#include "songcore/shared/SongLoader/RuntimeSongLoader.hpp"
+#include "lapiz/utilities/MainThreadScheduler.hpp"
+#include "songcore/SongLoader/RuntimeSongLoader.hpp"
 #include "logging.hpp"
 #include "tasks.hpp"
 #include "Utilities.hpp"
 
-#include "GlobalNamespace/IConnectedPlayer.hpp"
-#include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
+#include "GlobalNamespace/IBeatSaberConnectedPlayer.hpp"
 #include "GlobalNamespace/IBeatmapLevelData.hpp"
+#include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
+#include "GlobalNamespace/BeatmapLevelsModel.hpp"
 #include "System/Threading/CancellationTokenSource.hpp"
 #include "System/Collections/Generic/IReadOnlyList_1.hpp"
 #include "System/Collections/Generic/IReadOnlyCollection_1.hpp"
@@ -18,15 +21,15 @@
 DEFINE_TYPE(MultiplayerCore::Objects, MpLevelLoader);
 
 namespace MultiplayerCore::Objects {
-    void MpLevelLoader::ctor(SongCore::SongLoader::RuntimeSongLoader* runtimeSongLoader, SongCore::Capabilities* capabilities, GlobalNamespace::IMultiplayerSessionManager* sessionManager, MpLevelDownloader* levelDownloader, GlobalNamespace::NetworkPlayerEntitlementChecker* entitlementChecker, GlobalNamespace::IMenuRpcManager* rpcManager) {
+    void MpLevelLoader::ctor(SongCore::SongLoader::RuntimeSongLoader* runtimeSongLoader, SongCore::Capabilities* capabilities, GlobalNamespace::IBeatSaberMultiplayerSessionManager* sessionManager, MpLevelDownloader* levelDownloader, GlobalNamespace::NetworkPlayerEntitlementChecker* entitlementChecker, GlobalNamespace::IMenuRpcManager* rpcManager) {
         INVOKE_CTOR();
         GlobalNamespace::MultiplayerLevelLoader::_ctor();
 
         _runtimeSongLoader = runtimeSongLoader;
         _capabilities = capabilities;
-        _sessionManager = sessionManager;
+        _sessionManager = MultiplayerCore::Session(sessionManager);
         _levelDownloader = levelDownloader;
-        _entitlementChecker = il2cpp_utils::try_cast<MpEntitlementChecker>(entitlementChecker).value_or(nullptr);
+        _entitlementChecker = i2c::try_cast<MpEntitlementChecker*>(entitlementChecker);
         _rpcManager = rpcManager;
     }
 
@@ -75,15 +78,15 @@ namespace MultiplayerCore::Objects {
 
         if (_loaderState == MultiplayerBeatmapLoaderState::WaitingForCountdown) {
             // if start time is greater than sync time we're still in countdown, don't try to do anything.
-            if (_startTime > _multiplayerSessionManager->syncTime) return;
+            if (_startTime > MultiplayerCore::Session(_multiplayerSessionManager)->syncTime) return;
 
             // we are past countdown, now check all players
-            auto allPlayersReady = All(_multiplayerSessionManager->connectedPlayers, [this, levelId](auto p){
+            auto allPlayersReady = All(MultiplayerCore::Session(_multiplayerSessionManager)->connectedPlayers, [this, levelId](auto p){
                 return
-                _entitlementChecker->GetKnownEntitlement(p->userId, levelId) == GlobalNamespace::EntitlementsStatus::Ok || // has level
-                p->HasState("in_gameplay") || // already playing
-                p->HasState("backgrounded") || // not actively in game
-                !p->HasState("wants_to_play_next_level"); // doesn't want to play (spectator)
+                _entitlementChecker->GetKnownEntitlement(MultiplayerCore::ConnectedPlayer(p)->get_userId(), levelId) == GlobalNamespace::EntitlementsStatus::Ok || // has level
+                MultiplayerCore::ConnectedPlayer(p)->HasState("in_gameplay") || // already playing
+                MultiplayerCore::ConnectedPlayer(p)->HasState("backgrounded") || // not actively in game
+                !MultiplayerCore::ConnectedPlayer(p)->HasState("wants_to_play_next_level"); // doesn't want to play (spectator)
             });
 
             if (!allPlayersReady) return;
@@ -114,7 +117,8 @@ namespace MultiplayerCore::Objects {
 
         // SongCore metadata may omit charts with no custom data. The actual
         // loaded data is authoritative for the player's requested chart.
-        if (!_beatmapLevelData->ContainsBeatmapData(byref(beatmapKey))) {
+        const auto& requested = beatmapKey;
+        if (!_beatmapLevelData->ContainsBeatmapData(by_ref(requested))) {
             _beatmapLevelData = nullptr;
             return;
         }
@@ -122,7 +126,7 @@ namespace MultiplayerCore::Objects {
         auto level = _runtimeSongLoader->GetLevelByHash(levelHash);
         if (!level || !level->CustomSaveDataInfo) return;
         auto diffDataOpt = level->CustomSaveDataInfo->get().TryGetCharacteristicAndDifficulty(
-            beatmapKey.beatmapCharacteristic->serializedName, beatmapKey.difficulty);
+            std::string(GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(beatmapKey.characteristic)), beatmapKey.difficulty);
         if (!diffDataOpt.has_value()) return;
 
         auto& diffData = diffDataOpt->get();
@@ -140,8 +144,8 @@ namespace MultiplayerCore::Objects {
     }
 
     System::Threading::Tasks::Task_1<GlobalNamespace::LoadBeatmapLevelDataResult>* MpLevelLoader::StartDownloadBeatmapLevelAsyncTask(std::string levelId, System::Threading::CancellationToken cancellationToken) {
-        SafePtr<MpLevelLoader> owner(this);
-        SafePtr<System::Threading::CancellationTokenSource> source(cancellationToken._source);
+        safe_ptr<MpLevelLoader*> owner(this);
+        safe_ptr<System::Threading::CancellationTokenSource*> source(cancellationToken._source);
         return StartTask<GlobalNamespace::LoadBeatmapLevelDataResult>([owner, source, levelId](CancellationToken token) -> GlobalNamespace::LoadBeatmapLevelDataResult {
             auto self = owner.ptr();
             try {
@@ -150,26 +154,26 @@ namespace MultiplayerCore::Objects {
                         if (!token.IsCancellationRequested) owner->Report(value);
                     });
                 }).get();
-                if (token.IsCancellationRequested) return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
+                if (token.IsCancellationRequested) return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_BeatmapLevelDataNotFound();
                 if (!success) {
                     DEBUG("Failed to download level");
-                    return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
+                    return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_BeatmapLevelDataNotFound();
                 }
                 auto level = self->_runtimeSongLoader->GetLevelByLevelID(levelId);
                 if (!level) {
                     DEBUG("Couldn't get level by id");
-                    return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
+                    return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_BeatmapLevelDataNotFound();
                 }
                 if (!level->beatmapLevelData) {
                     DEBUG("level data is null!");
-                    return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
+                    return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_BeatmapLevelDataNotFound();
                 }
                 DEBUG("Got level data for level {}: {}", levelId, fmt::ptr(level->beatmapLevelData));
-                return GlobalNamespace::LoadBeatmapLevelDataResult(false, level->beatmapLevelData);
+                return GlobalNamespace::LoadBeatmapLevelDataResult::Success(level->beatmapLevelData);
             } catch(std::exception const& e) {
                 ERROR("Caught error during beatmap level download: {}, what: {}", typeid(e).name(), e.what());
             }
-            return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_Error();
+            return ::GlobalNamespace::LoadBeatmapLevelDataResult::getStaticF_BeatmapLevelDataNotFound();
         }, std::forward<CancellationToken>(cancellationToken));
     }
 

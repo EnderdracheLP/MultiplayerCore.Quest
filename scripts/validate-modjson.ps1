@@ -1,39 +1,16 @@
 #!/usr/bin/env pwsh
-$mod = "./mod.json"
-
-if (-not (Test-Path -Path $mod)) {
-    if (Test-Path -Path ".\mod.template.json") {
-        & qpm qmod build
-        if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
-        }
-    }
-    else {
-        Write-Output "Error: mod.json and mod.template.json were not present"
-        exit 1
-    }
-}
-
-Write-Output "Creating qmod from mod.json"
-
-$psVersion = $PSVersionTable.PSVersion.Major
-if ($psVersion -ge 6) {
-    $schemaUrl = "https://raw.githubusercontent.com/Lauriethefish/QuestPatcher.QMod/main/QuestPatcher.QMod/Resources/qmod.schema.json"
-    Invoke-WebRequest $schemaUrl -OutFile ./mod.schema.json
-
-    $schema = "./mod.schema.json"
-    $modJsonRaw = Get-Content $mod -Raw
-    $modSchemaRaw = Get-Content $schema -Raw
-
-    Remove-Item $schema
-
-    Write-Output "Validating mod.json..."
-    if (-not ($modJsonRaw | Test-Json -Schema $modSchemaRaw)) {
-        Write-Output "Error: mod.json is not valid"
-        exit 1
+$ErrorActionPreference = 'Stop'
+Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+try {
+    # Regenerate even when an older mod.json was left behind by a prior build.
+    & qpm2 qmod manifest --offline
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    $manifest = Get-Content ./mod.json -Raw | ConvertFrom-Json
+    $package = Get-Content ./qpm2.json -Raw | ConvertFrom-Json
+    $template = Get-Content ./mod.template.json -Raw | ConvertFrom-Json
+    if ($manifest.id -ne $package.id -or $manifest.version -ne $package.version -or
+        $manifest.packageVersion -ne $template.packageVersion) {
+        throw 'The generated QMOD manifest does not match the package and game versions'
     }
 }
-else {
-    Write-Output "Could not validate mod.json with schema: powershell version was too low (< 6)"
-}
-exit
+finally { Pop-Location }

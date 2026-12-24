@@ -15,15 +15,15 @@ MAKE_AUTO_HOOK_MATCH(
     &GameServerLobbyFlowCoordinator::HandleServerPlayerListViewControllerSelectSuggestedBeatmap,
     void,
     GameServerLobbyFlowCoordinator* self,
-    BeatmapKey key
+    const BeatmapKey key
 ) {
     // Publish even when the suggested level or pack is not installed.
-    self->_lobbyPlayersDataModel->SetLocalPlayerBeatmapLevel(byref(key));
-    auto* level = self->_beatmapLevelsModel->GetBeatmapLevel(key.levelId);
+    self->_lobbyPlayersDataModel->SetLocalPlayerBeatmapLevel(by_ref(key));
+    auto* level = self->_beatmapLevelsModel->GetBeatmapLevel(key.levelId, false);
     auto* pack = self->_beatmapLevelsModel->GetLevelPackForLevelId(key.levelId);
     if (level && pack) {
         // SetLocalPlayerSelectedLevel would publish the key a second time.
         self->_lastSimpleLevelSelectionFlowCoordinatorState =
-            LevelSelectionFlowCoordinator::State::New_ctor({}, pack, byref(key), level);
+            LevelSelectionFlowCoordinator::State::New_ctor({}, pack, by_ref(key), level);
     }
 }

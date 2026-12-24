@@ -8,7 +8,7 @@
 #include "UnityEngine/GameObject.hpp"
 #include "UI/GameServerPlayerTableCellCustomData.hpp"
 #include "Utilities.hpp"
-#include "bsml/shared/Helpers/getters.hpp"
+#include "bsml/Helpers/getters.hpp"
 
 // does not call orig
 MAKE_AUTO_HOOK_ORIG_MATCH(
