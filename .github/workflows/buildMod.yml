@@ -54,6 +54,7 @@ jobs:
           cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -S . -B build
           cmake --build build --parallel 6
           qpm2 qmod zip --skip_build --offline MultiplayerCore.qmod
+          qpm2 qpkg --no-build --offline multiplayer-core.qpkg
           cp build/debug/libMultiplayerCore.so debug_libMultiplayerCore.so
       - uses: actions/upload-artifact@v4
         with:
@@ -69,4 +70,9 @@ jobs:
         with:
           name: MultiplayerCore-(UNZIP-for-QMOD).qmod
           path: MultiplayerCore.qmod
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: multiplayer-core.qpkg
+          path: multiplayer-core.qpkg
           if-no-files-found: error

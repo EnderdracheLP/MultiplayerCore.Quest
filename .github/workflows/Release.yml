@@ -24,6 +24,7 @@ jobs:
           tag_name: ${{ github.ref_name }}
           files: |
             MultiplayerCore.qmod
+            multiplayer-core.qpkg
             libMultiplayerCore.so
             debug_libMultiplayerCore.so
           fail_on_unmatched_files: true
