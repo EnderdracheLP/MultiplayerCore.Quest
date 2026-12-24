@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 
 #include "custom-types/shared/macros.hpp"
 #include "GlobalNamespace/LobbyPlayersDataModel.hpp"
@@ -21,6 +22,8 @@ DECLARE_CLASS_CODEGEN(MultiplayerCore::Objects, MpPlayersDataModel, GlobalNamesp
 
     public:
         Beatmaps::Packets::MpBeatmapPacket* GetPlayerPacket(StringW playerId);
+        void AddChartRequirements(std::string_view hash, std::string_view style, uint32_t difficulty,
+                                  std::vector<std::string>& requirements);
         Beatmaps::Packets::MpBeatmapPacket* FindLevelPacket(std::string_view levelHash);
         Beatmaps::Packets::MpBeatmapPacket* FindLevelPacket(std::string_view levelHash, StringW characteristic);
 

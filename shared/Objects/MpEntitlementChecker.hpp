@@ -4,6 +4,7 @@
 #include "lapiz/shared/macros.hpp"
 #include "GlobalNamespace/NetworkPlayerEntitlementChecker.hpp"
 #include "GlobalNamespace/ILobbyGameStateController.hpp"
+#include "GlobalNamespace/ILobbyPlayersDataModel.hpp"
 #include "GlobalNamespace/MultiplayerLevelLoader.hpp"
 #include "GlobalNamespace/IMultiplayerSessionManager.hpp"
 #include "GlobalNamespace/EntitlementsStatus.hpp"
@@ -44,6 +45,8 @@ DECLARE_CLASS_CODEGEN(MultiplayerCore::Objects, MpEntitlementChecker, GlobalName
     DECLARE_SIMPLE_DTOR();
     public:
         void BindLobby(GlobalNamespace::ILobbyGameStateController* lobby, GlobalNamespace::MultiplayerLevelLoader* loader);
+        void BindLobby(GlobalNamespace::ILobbyGameStateController* lobby, GlobalNamespace::MultiplayerLevelLoader* loader,
+                       GlobalNamespace::ILobbyPlayersDataModel* players);
         void UnbindLobby(GlobalNamespace::MultiplayerLevelLoader* loader);
         UnorderedEventCallback<std::string, std::string, GlobalNamespace::EntitlementsStatus> receivedEntitlementEvent;
 
@@ -57,4 +60,6 @@ DECLARE_CLASS_CODEGEN(MultiplayerCore::Objects, MpEntitlementChecker, GlobalName
         GlobalNamespace::BeatmapKey CurrentChart(std::string_view levelId);
         std::unordered_map<std::string, std::unordered_map<std::string, GlobalNamespace::EntitlementsStatus>> _entitlementsDictionary;
         std::unordered_map<std::string, SafePtr<EntitlementsStatusTask>> _entitlementsTasks;
+        // Append to preserve the offsets of existing fields used by other mods.
+        DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::ILobbyPlayersDataModel*, _players);
 };
