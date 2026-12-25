@@ -1,4 +1,5 @@
 #include "hooking.hpp"
+#include "logging.hpp"
 #include "tasks.hpp"
 #include "Hooks/NetworkConfigHooks.hpp"
 #include "Hooks/LegacyAuthentication.hpp"
@@ -45,13 +46,14 @@ MAKE_AUTO_HOOK_ORIG_MATCH(HttpClient_SendAsync, &HttpClient::SendAsync,
         auto authorization = bucket ? i2c::try_cast<System::Net::Http::Headers::AuthenticationHeaderValue*>(bucket->Parsed) : nullptr;
         const std::string proof = authorization ? std::string(authorization->Parameter) : std::string();
         if (credentials.graphUrl.empty() || credentials.userId.empty() || proof.empty())
-            throw std::runtime_error("No Oculus multiplayer proof available");
+            throw std::runtime_error("Missing matchmaking identity");
         std::string credentialBase = credentials.graphUrl;
         while (!credentialBase.empty() && credentialBase.back() == '/') credentialBase.pop_back();
         if (credentialBase != base) throw std::runtime_error("Multiplayer server changed during authentication");
         std::string body(Await(rootedRequest->Content->ReadAsStringAsync(), token));
-        // Use this request's proof; concurrent token requests may update the credential cache.
-        const auto rewritten = AddLegacyCredentials(body, credentials.userId, proof);
+        const auto rewritten = MatchmakingBody(body, credentials, proof);
+        if (credentials.login == LegacyLogin::EntitledGuest && !rootedRequest->Headers->Remove("Authorization"))
+            throw std::runtime_error("Cannot remove internal session marker");
         rootedRequest->Content = StringContent::New_ctor(rewritten, System::Text::Encoding::get_UTF8(), "application/json");
         return Await(HttpClient_SendAsync(client.ptr(), rootedRequest.ptr(), completionOption, token), token);
     }, cancellationToken);

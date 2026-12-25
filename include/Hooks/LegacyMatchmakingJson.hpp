@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <stdexcept>
+#include "Hooks/LegacyAuthentication.hpp"
 #include "beatsaber-hook/rapidjson/include/rapidjson/document.h"
 #include "beatsaber-hook/rapidjson/include/rapidjson/stringbuffer.h"
 #include "beatsaber-hook/rapidjson/include/rapidjson/writer.h"
@@ -21,5 +22,16 @@ inline std::string AddLegacyCredentials(const std::string& body, const std::stri
     rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
     document.Accept(writer);
     return {buffer.GetString(), buffer.GetSize()};
+}
+
+// The legacy master uses a fixed guest value for entitled players when platform
+// verification is disabled. It is never an HTTP authorization header.
+inline std::string MatchmakingBody(const std::string& body, const LegacyCredentials& credentials,
+                                   const std::string& handle) {
+    if (handle.empty() || (credentials.login == LegacyLogin::EntitledGuest) != (handle == GuestSessionMarker))
+        throw std::runtime_error("Matchmaking session changed");
+    if (credentials.login == LegacyLogin::EntitledGuest)
+        return AddLegacyCredentials(body, credentials.userId, "who_is_rem_?");
+    return AddLegacyCredentials(body, credentials.userId, handle);
 }
 }

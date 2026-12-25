@@ -2,7 +2,7 @@
 #include <cassert>
 #include <iostream>
 
-using MultiplayerCore::Hooks::AddLegacyCredentials;
+using namespace MultiplayerCore::Hooks;
 int main() {
     // Preserve the game's routing, ticket, and configuration data verbatim in meaning.
     const std::string body = R"({"user_id":"hash","code":"ROOM","ticket":null,"configuration":{"max_player_count":5},"auth_user_id":"old","single_use_auth_token":"old"})";
@@ -16,6 +16,23 @@ int main() {
     assert(data["configuration"]["max_player_count"].GetInt() == 5);
     assert(std::string(data["auth_user_id"].GetString()) == "1234567890");
     assert(std::string(data["single_use_auth_token"].GetString()) == "proof\"with\\escapes");
+
+    const LegacyCredentials guest{"https://test.example", "1234567890", LegacyLogin::EntitledGuest};
+    const LegacyCredentials platform{guest.graphUrl, guest.userId, LegacyLogin::Platform};
+    assert(MatchmakingBody(body, platform, "proof") == AddLegacyCredentials(body, guest.userId, "proof"));
+    const auto fallback = MatchmakingBody(body, guest, GuestSessionMarker);
+    assert(fallback.find(GuestSessionMarker) == std::string::npos);
+    data.Parse(fallback.c_str());
+    assert(std::string(data["single_use_auth_token"].GetString()) == "who_is_rem_?");
+    assert(std::string(data["auth_user_id"].GetString()) == guest.userId);
+    assert(std::string(data["code"].GetString()) == "ROOM");
+    for (const auto& mode : {platform, guest}) {
+        bool threw = false;
+        try { MatchmakingBody(body, mode, mode.login == LegacyLogin::Platform ? GuestSessionMarker : "proof"); }
+        catch (const std::runtime_error&) { threw = true; }
+        assert(threw);
+    }
+
     auto duplicate = AddLegacyCredentials(R"({"auth_user_id":"a","auth_user_id":"b","single_use_auth_token":"a","single_use_auth_token":"b"})", "id", "proof");
     data.Parse(duplicate.c_str());
     assert(data.MemberCount() == 2);
